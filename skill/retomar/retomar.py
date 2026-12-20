@@ -72,7 +72,7 @@ NOISE = ('<system-reminder>', '<command-', '<local-command', 'Caveat:', '[Reques
 STOPWORDS = {'para', 'sobre', 'chat', 'fork', 'como', 'desde', 'hasta', 'revision', 'revisión', 'analisis',
              'análisis', 'plan', 'nuevo', 'nueva', 'conversacion', 'conversación', 'continuidad', 'proyecto',
              'with', 'from', 'about', 'review', 'analysis', 'project', 'session', 'that', 'this', 'the', 'and',
-             'site', 'sitio', 'fix', 'update', 'work', 'trabajo'}
+             'site', 'sitio', 'fix', 'update', 'work', 'trabajo', 'claude', 'code', 'chat', 'fork', 'agente', 'agent'}
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 LINK = r'https://claude\.ai/(?:artifact|public|share)/[\w-]+'
 # commands or tool names that send, publish, deploy, schedule, commit or delete something
@@ -567,7 +567,8 @@ def cmd_read(args):
                  and not just_resuming(r)
                  and keys & set(re.findall(r'[a-záéíóúñü0-9]{4,}', r['title'].lower()))]
         for r in later[:8]:
-            related[r['id']] = 'later chat on the same topic'
+            related[r['id']] = ('later automatic task on the same topic' if r['first'].startswith('<scheduled-task')
+                                else 'later chat on the same topic')
 
     # the folder: commits during and after the chat, memory, files changed
     is_git = bool(git(folder, 'rev-parse', '--git-dir'))
@@ -700,7 +701,8 @@ def cmd_read(args):
         w('\n## Related chats (newest first)\n\n')
         if related:
             order = sorted(related, key=lambda x: -by_id[x]['when'])
-            newest = next((x for x in order if by_id[x]['when'] > chat['when'] and related[x] != 'named in this chat'), None)
+            newest = next((x for x in order if by_id[x]['when'] > chat['when']
+                           and related[x] not in ('named in this chat', 'later automatic task on the same topic')), None)
             if newest:
                 w(f"**Heads up: the topic continued after this chat. The newest is «{by_id[newest]['title']}» "
                   f"({when(by_id[newest]['when'])}, id {newest[:8]}).**\n\n")

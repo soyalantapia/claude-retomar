@@ -14,9 +14,8 @@ You use more than one Claude account. One runs out of usage in the middle of a l
 
 `/retomar` is a [Claude Code skill](https://docs.claude.com/en/docs/claude-code/skills). Type it in any new chat:
 
-1. In the Claude desktop app it shows a **clickable list of your chats** with a search box: click one and the request is ready to send. Elsewhere it shows your **last 20 chats** as text, newest first, with title, when you last used it and the folder. Say **"more"** for the next 20, or search: `/retomar billing`.
-2. You pick one by number.
-3. Claude builds a **brief** of that chat and reads it end to end before answering:
+1. In the Claude desktop app it shows a **form with your recent chats**: tick one or several and press the button. **Each one opens in a new session of its own, in parallel** — never in the chat where you typed `/retomar` — and shows up in your chat list. Not there? Type a word in the form and it shows only the chats that match, out of all of them. Elsewhere it shows your **last 20 chats** as text (say **"more"** for the next 20, or `/retomar billing` to search).
+2. Each new session builds a **brief** of that chat and reads it end to end before answering:
    - every message you wrote and every answer you gave, in full;
    - what Claude did: files changed, commands, and **everything that went out, with its full text** (messages, emails, deploys, commits, calendar events, deletions);
    - the **real working folder** and git branch, then and now;
@@ -62,7 +61,8 @@ The script can also be used on its own:
 python3 ~/.claude/skills/retomar/retomar.py list [--page N] [--per 20] [--search "words"] [--deep]
 python3 ~/.claude/skills/retomar/retomar.py read <number | session id or its first 8 characters>
 python3 ~/.claude/skills/retomar/retomar.py clean [--older-than DAYS]
-python3 ~/.claude/skills/retomar/retomar.py picker [--lang en|es]   # HTML of the clickable list
+python3 ~/.claude/skills/retomar/retomar.py form [--lang en|es] [--search "words"]   # the form
+python3 ~/.claude/skills/retomar/retomar.py picker [--lang en|es]                    # clickable list with live search
 ```
 
 ## Privacy
@@ -104,9 +104,8 @@ Usás más de una cuenta de Claude. Una se queda sin cupo en medio de un chat la
 
 `/retomar` es una habilidad (skill) de Claude Code. La escribís en cualquier chat nuevo:
 
-1. En la app de escritorio de Claude te muestra una **lista de tus chats para tocar**, con buscador: tocás uno y el pedido queda listo para mandar. En otros lados te muestra tus **últimos 20 chats** en texto, del más nuevo al más viejo, con el título, cuándo lo usaste y la carpeta. Decís **«más»** y aparecen los 20 siguientes. También podés buscar: `/retomar facturación`.
-2. Elegís uno por número.
-3. Claude arma un **expediente** de ese chat y lo lee entero antes de contestar:
+1. En la app de escritorio de Claude te muestra un **formulario con tus chats recientes**: marcás uno o varios y tocás el botón. **Cada uno se abre en una sesión nueva, en paralelo**, nunca en el chat donde escribiste `/retomar`, y aparece en tu lista de chats. ¿No está? Escribís una palabra en el formulario y te muestra solo los que coinciden, de todos. En otros lados te muestra tus **últimos 20 chats** en texto (decís **«más»** para los siguientes, o `/retomar facturación` para buscar).
+2. Cada sesión nueva arma un **expediente** de ese chat y lo lee entero antes de contestar:
    - todo lo que escribiste y todo lo que contestaste, completo;
    - lo que hizo Claude: archivos, comandos y **todo lo que salió, con el texto completo** (mensajes, mails, publicaciones, commits, eventos, borrados);
    - la **carpeta de trabajo real** y la rama de git, de ese momento y de hoy;
