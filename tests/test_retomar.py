@@ -126,6 +126,13 @@ class RetomarTest(unittest.TestCase):
         out = self.run_script('clean')
         self.assertIn('Deleted 1', out)
 
+    def test_picker(self):
+        out = self.run_script('picker', '--lang', 'es')
+        self.assertIn('Retomá el chat', out)
+        self.assertIn('Billing refactor', out)
+        self.assertIn('sendPrompt', out)
+        self.assertNotIn('</script><', out.split('<script>')[1].split('</script>')[0])  # data cannot break out
+
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
         p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)

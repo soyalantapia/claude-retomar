@@ -14,7 +14,7 @@ You use more than one Claude account. One runs out of usage in the middle of a l
 
 `/retomar` is a [Claude Code skill](https://docs.claude.com/en/docs/claude-code/skills). Type it in any new chat:
 
-1. It shows your **last 20 chats**, newest first, with title, when you last used it and the folder. Say **"more"** for the next 20, or search: `/retomar billing`.
+1. In the Claude desktop app it shows a **clickable list of your chats** with a search box: click one and the request is ready to send. Elsewhere it shows your **last 20 chats** as text, newest first, with title, when you last used it and the folder. Say **"more"** for the next 20, or search: `/retomar billing`.
 2. You pick one by number.
 3. Claude builds a **brief** of that chat and reads it end to end before answering:
    - every message you wrote and every answer you gave, in full;
@@ -62,6 +62,7 @@ The script can also be used on its own:
 python3 ~/.claude/skills/retomar/retomar.py list [--page N] [--per 20] [--search "words"] [--deep]
 python3 ~/.claude/skills/retomar/retomar.py read <number | session id or its first 8 characters>
 python3 ~/.claude/skills/retomar/retomar.py clean [--older-than DAYS]
+python3 ~/.claude/skills/retomar/retomar.py picker [--lang en|es]   # HTML of the clickable list
 ```
 
 ## Privacy
@@ -103,7 +104,7 @@ Usás más de una cuenta de Claude. Una se queda sin cupo en medio de un chat la
 
 `/retomar` es una habilidad (skill) de Claude Code. La escribís en cualquier chat nuevo:
 
-1. Te muestra tus **últimos 20 chats**, del más nuevo al más viejo, con el título, cuándo lo usaste y la carpeta. Decís **«más»** y aparecen los 20 siguientes. También podés buscar: `/retomar facturación`.
+1. En la app de escritorio de Claude te muestra una **lista de tus chats para tocar**, con buscador: tocás uno y el pedido queda listo para mandar. En otros lados te muestra tus **últimos 20 chats** en texto, del más nuevo al más viejo, con el título, cuándo lo usaste y la carpeta. Decís **«más»** y aparecen los 20 siguientes. También podés buscar: `/retomar facturación`.
 2. Elegís uno por número.
 3. Claude arma un **expediente** de ese chat y lo lee entero antes de contestar:
    - todo lo que escribiste y todo lo que contestaste, completo;

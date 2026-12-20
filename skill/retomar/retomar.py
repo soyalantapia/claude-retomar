@@ -11,6 +11,8 @@ computer shares that folder, so a chat started with one account can be read from
                                                    --deep also searches inside every chat
   retomar.py read <number from the last list | session id or its first 8 characters>
   retomar.py clean [--older-than DAYS]             delete saved briefs (default: all)
+  retomar.py picker [--lang en|es] [--max 80]       HTML of a clickable chat list, for apps that render
+                                                   widgets (Claude desktop app: show_widget)
 
 Where chats are read from: $RETOMAR_PROJECTS (several folders separated by the system path
 separator), else $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects.
@@ -679,14 +681,86 @@ def cmd_clean(args):
     print(f'Deleted {gone} saved briefs from {CACHE}.')
 
 
+PICKER_TEXT = {
+    'en': {'search': 'Search: billing, deploy, client', 'auto': 'Show scheduled', 'more': 'Show 20 more',
+           'none': 'No chats with those words.', 'count': 'Showing {a} of {b}', 'today': 'today', 'yesterday': 'yesterday',
+           'prompt': 'Resume the chat «{t}» (id {i})', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+           'temp': 'temporary folder', 'sr': 'Your recent Claude Code chats, with search, to pick one to resume.'},
+    'es': {'search': 'Buscar: CFO, MoraIA, cliente', 'auto': 'Ver automáticos', 'more': 'Mostrar 20 más',
+           'none': 'No hay chats con esas palabras.', 'count': 'Mostrando {a} de {b}', 'today': 'hoy', 'yesterday': 'ayer',
+           'prompt': 'Retomá el chat «{t}» (id {i})', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
+           'temp': 'carpeta temporal', 'sr': 'Tus chats recientes de Claude Code, con buscador, para elegir cuál retomar.'},
+}
+
+
+def cmd_picker(args):
+    """Prints an HTML widget (for a show_widget-style tool) to pick a chat with one click."""
+    lang = args[args.index('--lang') + 1] if '--lang' in args else 'en'
+    limit = int(args[args.index('--max') + 1]) if '--max' in args else 80
+    tx = PICKER_TEXT.get(lang, PICKER_TEXT['en'])
+    months = tx['months'].split()
+    rows = []
+    for r in all_chats()[:limit]:
+        d = datetime.datetime.fromtimestamp(r['when'])
+        days = (datetime.date.today() - d.date()).days
+        day = tx['today'] if days == 0 else tx['yesterday'] if days == 1 else f'{d.day} {months[d.month - 1]}'
+        folder = tx['temp'] if is_scratch(r['folder'].replace('-', '/')) or 'scratch' in r['folder'] else r['folder']
+        rows.append([clip(r['title'], 70), f'{day} {d:%H:%M}', clip(folder, 40), r['id'][:8],
+                     1 if r['first'].startswith('<scheduled-task') else 0])
+    data = json.dumps(rows, ensure_ascii=False).replace('</', '<\\/')
+    t = {k: json.dumps(v, ensure_ascii=False) for k, v in tx.items()}
+    print(f"""<h2 class="sr-only">{tx['sr']}</h2>
+<div style="padding:0.5rem 0;">
+<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
+<div style="position:relative;flex:1;"><i class="ti ti-search" aria-hidden="true" style="position:absolute;left:10px;top:10px;font-size:16px;color:var(--text-muted);"></i><input id="q" type="text" placeholder="{tx['search']}" style="width:100%;padding-left:34px;"></div>
+<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);white-space:nowrap;"><input id="auto" type="checkbox"> {tx['auto']}</label>
+</div>
+<div id="list" style="border:0.5px solid var(--border);border-radius:12px;overflow:hidden;"></div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+<span id="count" style="font-size:12px;color:var(--text-muted);"></span>
+<button id="more" type="button">{tx['more']}</button>
+</div>
+</div>
+<script>
+const D={data};const T={{none:{t['none']},count:{t['count']},prompt:{t['prompt']}}};
+let shown=20;
+const list=document.getElementById('list'),q=document.getElementById('q'),auto=document.getElementById('auto'),more=document.getElementById('more'),count=document.getElementById('count');
+function norm(s){{return s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');}}
+function render(){{
+  const words=norm(q.value).split(/\\s+/).filter(Boolean);
+  const rows=D.filter(r=>(auto.checked||!r[4])&&words.every(w=>norm(r[0]+' '+r[2]).includes(w)));
+  list.textContent='';
+  rows.slice(0,shown).forEach((r,i)=>{{
+    const b=document.createElement('button');b.type='button';
+    b.style.cssText='display:flex;width:100%;align-items:center;gap:12px;padding:10px 14px;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer;'+(i?'border-top:0.5px solid var(--border);':'');
+    b.onmouseenter=()=>b.style.background='var(--fill-ghost-hover)';b.onmouseleave=()=>b.style.background='transparent';
+    const ic=document.createElement('i');ic.className='ti '+(r[4]?'ti-clock':'ti-message');ic.setAttribute('aria-hidden','true');ic.style.cssText='font-size:16px;color:var(--text-muted)';
+    const mid=document.createElement('span');mid.style.cssText='flex:1;min-width:0';
+    const t=document.createElement('span');t.textContent=r[0];t.style.cssText='display:block;font-size:14px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    const s=document.createElement('span');s.textContent=r[2];s.style.cssText='display:block;font-size:12px;color:var(--text-muted)';
+    mid.append(t,s);
+    const w=document.createElement('span');w.textContent=r[1];w.style.cssText='font-size:12px;color:var(--text-secondary);white-space:nowrap';
+    b.append(ic,mid,w);
+    b.onclick=()=>sendPrompt(T.prompt.replace('{{t}}',r[0]).replace('{{i}}',r[3]));
+    list.append(b);
+  }});
+  if(!rows.length){{const e=document.createElement('div');e.textContent=T.none;e.style.cssText='padding:14px;font-size:13px;color:var(--text-secondary)';list.append(e);}}
+  count.textContent=T.count.replace('{{a}}',Math.min(shown,rows.length)).replace('{{b}}',rows.length);
+  more.style.visibility=rows.length>shown?'visible':'hidden';
+}}
+q.oninput=()=>{{shown=20;render();}};auto.onchange=()=>{{shown=20;render();}};more.onclick=()=>{{shown+=20;render();}};
+render();
+</script>""")
+
+
 if __name__ == '__main__':
     argv = sys.argv[1:]
-    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean'}
+    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean', 'selector': 'picker'}
     flags = {'--buscar': '--search', '--pagina': '--page', '--por': '--per', '--a-fondo': '--deep',
              '--mas-viejos-que': '--older-than'}
     if argv:
         argv = [aliases.get(argv[0], argv[0])] + [flags.get(a, a) for a in argv[1:]]
-    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean}
+    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean, 'picker': cmd_picker}
     if not argv or argv[0] not in commands or (argv[0] == 'read' and len(argv) < 2):
         print(__doc__)
         sys.exit(1)

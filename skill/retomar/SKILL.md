@@ -23,7 +23,15 @@ If the person already named it ("/retomar billing refactor"), search:
 python3 ~/.claude/skills/retomar/retomar.py list --search "<word from the title>"
 ```
 
-Otherwise show the last 20:
+Otherwise, **if you have a tool that renders HTML widgets in the chat** (in the Claude desktop app: `show_widget`; load its instructions first if the tool asks for that), show the clickable picker:
+
+```bash
+python3 ~/.claude/skills/retomar/retomar.py picker --lang <en|es>
+```
+
+Pass the command's output, unchanged and whole, as the widget code. Before the widget, write one short line ("Pick the chat to resume; you can search by any word.") and nothing else. The person clicks a chat, and their next message is "Resume the chat «<title>» (id <8 characters>)" (or its Spanish version): go to step 2 with that id.
+
+Without a widget tool, show the last 20 as text:
 
 ```bash
 python3 ~/.claude/skills/retomar/retomar.py list
