@@ -12,7 +12,12 @@ All Claude Code chats on this computer live in `~/.claude/projects`, a folder ev
 
 **Always answer in the language the person writes in.** Keep it short and plain.
 
-The script is `~/.claude/skills/retomar/retomar.py`. Always use it; do not search the chat files by hand. On Windows run it with `python` or `py` and the full path (`%USERPROFILE%\.claude\skills\retomar\retomar.py`) instead of `python3 ~/...`.
+The script is `~/.claude/skills/retomar/retomar.py`. Always use it; do not search the chat files by hand.
+
+**How to run it on each system.** The commands below are written for macOS and Linux (`python3 ~/.claude/...`). On **Windows**:
+- Use `python` (or `py`), never `python3`: on Windows `python3` is often a Microsoft Store shortcut that prints nothing and does nothing.
+- In Git Bash (Claude Code's usual shell on Windows) the path stays `~/.claude/skills/retomar/retomar.py`. In PowerShell write it as `$HOME\.claude\skills\retomar\retomar.py`; in cmd, `%USERPROFILE%\.claude\skills\retomar\retomar.py`.
+- If the first command prints nothing at all, it was the Store shortcut: try `python`, then `py`.
 
 ---
 

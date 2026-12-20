@@ -82,7 +82,7 @@ retomar updates itself: at most once a day, when you run `/retomar`, it checks G
 
 ## Compatibility and limits
 
-- macOS, Linux and Windows. Python 3.8+. git is optional (without it, the brief lists changed files instead of commits).
+- macOS, Linux and Windows. Python 3.8+. On Windows, install Python from python.org and tick "Add python.exe to PATH" in the installer. git is optional (without it, the brief lists changed files instead of commits).
 - It sees the chats of this computer and this user. If you keep accounts apart with `CLAUDE_CONFIG_DIR`, set `RETOMAR_PROJECTS` to all their `projects` folders, separated by `:` (Windows: `;`).
 - Cloud and remote sessions are not on your computer, so they are not listed.
 - The first `/retomar` reads all your chats once and may take a few seconds; after that it is cached.
@@ -160,7 +160,7 @@ Una vez por día, cuando usás `/retomar`, se fija en GitHub si hay una versión
 
 ### Compatibilidad
 
-- Mac, Linux y Windows, con Python 3.8 o más nuevo. git es opcional.
+- Mac, Linux y Windows, con Python 3.8 o más nuevo. git es opcional. En Windows, instalá Python desde python.org y tildá «Add python.exe to PATH» en el instalador.
 - Ve los chats de esta computadora y este usuario. Si separás las cuentas con `CLAUDE_CONFIG_DIR`, poné en `RETOMAR_PROJECTS` todas sus carpetas `projects`, separadas por `:` (en Windows, `;`).
 - Las sesiones en la nube o remotas no están en tu computadora, así que no aparecen.
 - Tus chats nunca salen de tu computadora. Lo único que se conecta a internet es la actualización diaria, que baja retomar desde GitHub.

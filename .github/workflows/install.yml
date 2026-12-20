@@ -1,0 +1,58 @@
+name: install
+
+# Installs retomar from GitHub exactly as a person would, on Windows, macOS and Linux,
+# and checks that it runs and can update itself.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 12 * * 1'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install with the one-line command
+        shell: pwsh
+        run: irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
+      - name: It runs
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          $s = Join-Path $HOME '.claude\skills\retomar'
+          if (-not (Test-Path (Join-Path $s 'SKILL.md'))) { throw 'SKILL.md missing' }
+          $p = Join-Path $HOME '.claude\projects\C--Users-demo-proyecto'
+          New-Item -ItemType Directory -Force -Path $p | Out-Null
+          '{"type":"custom-title","customTitle":"Factura de prueba ñandú 🚀"}' | Out-File -Encoding utf8 (Join-Path $p 'aaaaaaaa-1111-2222-3333-444444444444.jsonl')
+          '{"type":"user","timestamp":"2026-12-20T10:00:00Z","cwd":"C:\\Users\\demo\\proyecto","message":{"content":"hola"}}' | Add-Content -Encoding utf8 (Join-Path $p 'aaaaaaaa-1111-2222-3333-444444444444.jsonl')
+          python (Join-Path $s 'retomar.py') list
+          python (Join-Path $s 'retomar.py') list --search factura
+          python (Join-Path $s 'retomar.py') read aaaaaaaa
+          python (Join-Path $s 'retomar.py') form --lang es | Out-Null
+          python (Join-Path $s 'retomar.py') update
+
+  unix:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Install with the one-line command
+        run: curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
+      - name: It runs
+        run: |
+          s="$HOME/.claude/skills/retomar"
+          test -f "$s/SKILL.md"
+          p="$HOME/.claude/projects/-home-demo-proyecto"
+          mkdir -p "$p"
+          printf '%s\n' '{"type":"custom-title","customTitle":"Factura de prueba ñandú 🚀"}' '{"type":"user","timestamp":"2026-12-20T10:00:00Z","cwd":"/home/demo/proyecto","message":{"content":"hola"}}' > "$p/aaaaaaaa-1111-2222-3333-444444444444.jsonl"
+          python3 "$s/retomar.py" list
+          python3 "$s/retomar.py" list --search factura
+          python3 "$s/retomar.py" read aaaaaaaa
+          python3 "$s/retomar.py" form --lang es > /dev/null
+          python3 "$s/retomar.py" update
