@@ -38,7 +38,7 @@ Claude Code stores every chat as a local file in `~/.claude/projects`. Every acc
 Requires Python 3.8+ and Claude Code (CLI, desktop app or IDE extension).
 
 ```bash
-git clone https://github.com/<owner>/claude-retomar.git
+git clone https://github.com/soyalantapia/claude-retomar.git
 cd claude-retomar
 ./install.sh
 ```
@@ -127,7 +127,7 @@ Claude Code guarda cada chat como un archivo en `~/.claude/projects`. Todas las 
 Hace falta Python 3.8 o más nuevo y Claude Code (terminal, app de escritorio o extensión del editor).
 
 ```bash
-git clone https://github.com/<owner>/claude-retomar.git
+git clone https://github.com/soyalantapia/claude-retomar.git
 cd claude-retomar
 ./install.sh
 ```
