@@ -42,7 +42,7 @@ It comes in one line, e.g. "Chat details — Chats: «billing refactor» (id 5ee
 
 ### 3. Open one new session per chat
 
-With a tool to start separate sessions (Claude desktop app: `start_session`), start them all in one message: fresh context (never a fork), sharing this folder, the chat title as the session title, and as the prompt `/retomar «<title>» (id <id>)` followed by "Resume this chat with the retomar skill: read its whole brief, check its folder and related chats, tell the person where it stopped and carry on as that same chat. Send nothing outside without a new OK in this session." Then list which session resumes which chat, with a link to each, and stop. If two ticked chats share a title, open only the newest and say so.
+With a tool to start separate sessions (Claude desktop app: `start_session`), start them all in one message: fresh context (never a fork), sharing this folder, the chat title as the session title, and as the prompt `/retomar «<title>» (id <id>)` followed by "Resume this chat with the retomar skill: read its whole brief, check its folder and related chats, tell the person where it stopped and carry on as that same chat. Send nothing outside without a new OK in this session." If the app nests the new sessions under this chat and offers a way to move them to top level (Claude desktop app: `detach_session`), do it for each, so they show up in the person's chat list. Then list which session resumes which chat, with a link to each, and stop. If two ticked chats share a title, open only the newest and say so.
 
 ### Without a form or without sessions
 
