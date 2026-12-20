@@ -95,6 +95,8 @@ Look at "Related chats" in the brief:
 - **If the chat continues earlier ones and is long**, what those knew is almost always already inside this one. Open an earlier link only when something here depends on it and is missing.
 - **If there is a fork with the same title**, it may have gone further. Run `read <id>` on it and look at its end. If it stops at a point this chat already passed, it is an older copy and adds nothing. If it goes further, what was done there counts as done.
 - **If the brief says "Heads up: the topic continued after this chat"**, this chat is behind and the newest one is what counts. Run `read` on the newest and read its final part in full (at least the last ten messages from the person with their replies) plus its map. If that one also says the topic continued, follow the chain to the last. For the ones in between, only the map and the end.
+- **If both notices appear** ("short continuation" and "Heads up"), read both: the earlier link for the real state and the newest one to see whether the topic went on. The newest wins.
+- **A session that only ran /retomar on this chat and did not go on** (like the one running now) is not a continuation: the script already leaves it out. If you still see one, ignore it.
 - **If a commit or file in "What happened in the folder after the chat" touches the same topic**, look at it before saying what is pending: it may already be done, or the person may have changed their mind elsewhere.
 
 ## Step 5 · Check the folder and repository the chat worked in

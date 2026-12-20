@@ -240,10 +240,23 @@ def all_chats():
         title, first, requests, last = quick_info(r['path'])
         if requests == 0:
             continue
-        r.update(title=title or clip(first or '', 70), first=first or '', when=to_epoch(last, r['mtime']), last=last)
+        r.update(title=title or clip(first or '', 70), first=first or '', when=to_epoch(last, r['mtime']), last=last,
+                 requests=requests)
         rows.append(r)
     save_memo(live)
     return sorted(rows, key=lambda r: -r['when'])
+
+
+RESUME_STARTS = ('/retomar', 'retomá el chat', 'retoma el chat', 'resume the chat', 'retomá estos', 'resume these')
+
+
+def just_resuming(r):
+    """A chat that only ran /retomar on another one and has not gone on since (like the one running now).
+    It is not a continuation of the topic, so it must not be offered as 'the newest chat on the topic'."""
+    f = r['first'].strip().lower()
+    started_as_resume = f.startswith(RESUME_STARTS) or 'skill retomar' in f or 'habilidad retomar' in f \
+        or 'retomar skill' in f
+    return started_as_resume and r.get('requests', 0) <= 1
 
 
 def contains_all(text, words):
@@ -471,12 +484,12 @@ def cmd_read(args):
     by_id = {r['id']: r for r in rows}
     user_words = ' '.join(t for _, w, t in events if w in ('USER', 'SUMMARY'))
     for sid in re.findall(UUID, user_words) + mentioned:
-        if sid != chat['id'] and sid in by_id:
+        if sid != chat['id'] and sid in by_id and not just_resuming(by_id[sid]):
             related.setdefault(sid, 'this chat continues it (earlier link)' if by_id[sid]['when'] <= chat['when']
                                else 'named in this chat')
     base = re.sub(r'\s*\(fork\)\s*$', '', title).strip().lower()
     for r in rows:
-        if r['id'] == chat['id']:
+        if r['id'] == chat['id'] or just_resuming(r):
             continue
         if chat['id'] in r['first']:
             related[r['id']] = 'continues this chat (later link)'
@@ -488,6 +501,7 @@ def cmd_read(args):
     keys = {w for w in re.findall(r'[a-záéíóúñü0-9]{4,}', base) if w not in STOPWORDS}
     if keys:
         later = [r for r in rows if r['id'] != chat['id'] and r['id'] not in related and r['when'] > chat['when']
+                 and not just_resuming(r)
                  and keys & set(re.findall(r'[a-záéíóúñü0-9]{4,}', r['title'].lower()))]
         for r in later[:8]:
             related[r['id']] = 'later chat on the same topic'

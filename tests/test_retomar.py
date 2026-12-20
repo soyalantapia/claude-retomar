@@ -134,6 +134,41 @@ class RetomarTest(unittest.TestCase):
         self.assertIn('sendPrompt', out)
         self.assertNotIn('</script><', out.split('<script>')[1].split('</script>')[0])  # data cannot break out
 
+    def test_picker_survives_odd_titles(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = 'ffffffff-1111-2222-3333-444444444444'
+        odd = 'Raro «comillas» "dobles" \'simples\' </script><b>x</b> 🚀 \\ fin'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(line(type='custom-title', customTitle=odd, sessionId=sid))
+            f.write(user('2026-12-20T08:00:00Z', 'hola'))
+        out = self.run_script('picker', '--lang', 'es')
+        script = out.split('<script>')[1].split('</script>')[0]
+        self.assertNotIn('</script>', script)            # the title cannot close the script
+        data = json.loads(script.split('const D=')[1].split(';const T=')[0])
+        self.assertIn(odd, [r[0] for r in data])         # and it survives intact
+        ids = [r[3] for r in data]
+        self.assertEqual(len(ids), len(set(ids)))       # every chat once
+
+    def test_scheduled_chats_are_flagged(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = '99999999-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(user('2026-12-20T08:00:00Z', '<scheduled-task name="nightly">run</scheduled-task>'))
+        out = self.run_script('picker')
+        data = json.loads(out.split('const D=')[1].split(';const T=')[0])
+        self.assertEqual([r[4] for r in data if r[3] == '99999999'], [1])
+
+    def test_a_resume_run_is_not_a_later_chat(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = '77777777-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(line(type='custom-title', customTitle='Billing refactor', sessionId=sid))
+            f.write(user('2026-12-21T08:00:00Z', '/retomar «Billing refactor» (id aaaaaaaa)'))
+        self.run_script('read', 'aaaaaaaa')
+        brief = open(os.path.join(self.cache, self.chat + '.md'), encoding='utf-8').read()
+        self.assertNotIn('77777777', brief)
+        self.assertIn('Billing tests', brief)  # the real later chat is still there
+
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
         p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)
