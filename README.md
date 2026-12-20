@@ -1,170 +1,194 @@
 # retomar
 
-**Pick up any Claude Code chat where it stopped — from another account, another window, or after the context ran out.**
+**Seguí cualquier chat de Claude Code donde quedó, aunque se te haya terminado el cupo de esa cuenta.**
 
-*[Español más abajo](#español)*
+*[English below](#english)*
 
 ---
 
-## The problem
+## El problema
 
-You use more than one Claude account. One runs out of usage in the middle of a long chat, you switch to another account… and the new chat knows nothing. You end up pasting summaries, re-explaining decisions, and hoping nothing gets done twice.
+Si usás Claude Code todos los días, en algún momento te pasa esto:
 
-## What it does
+1. Estás en medio de un chat largo. Claude ya sabe todo: el proyecto, lo que decidiste, lo que le corregiste, lo que mandó y lo que falta.
+2. Se termina el cupo de esa cuenta.
+3. Entrás con otra cuenta, o abrís un chat nuevo, y **Claude no sabe nada.**
 
-`/retomar` is a [Claude Code skill](https://docs.claude.com/en/docs/claude-code/skills). Type it in any new chat:
+Para seguir tenés que copiar y pegar pedazos de la conversación, volver a explicar todo y rezar para que no se repita algo que ya estaba hecho, como mandar dos veces el mismo mensaje.
 
-1. In the Claude desktop app it shows a **form with your recent chats**: tick one or several and press the button. **Each one opens in a new session of its own, in parallel** — never in the chat where you typed `/retomar` — and shows up in your chat list. Not there? Type a word in the form and it shows only the chats that match, out of all of them. Elsewhere it shows your **last 20 chats** as text (say **"more"** for the next 20, or `/retomar billing` to search).
-2. Each new session builds a **brief** of that chat and reads it end to end before answering:
-   - every message you wrote and every answer you gave, in full;
-   - what Claude did: files changed, commands, and **everything that went out, with its full text** (messages, emails, deploys, commits, calendar events, deletions);
-   - the **real working folder** and git branch, then and now;
-   - **what happened after**: later commits, uncommitted changes, and later chats on the same topic (it warns you if the topic continued elsewhere);
-   - forks of the chat and chats it continues.
-4. It checks the folder's `CLAUDE.md`, memories and current files, verifies what it can (without sending anything), and tells you **where you left off, what's done, what's pending and the open question**.
-5. Then it carries on as if it were the same chat — same role, same rules, same corrections.
+Lo mismo pasa cuando un chat se hace tan largo que Claude se queda sin memoria, o cuando querés seguir mañana algo que dejaste hoy.
 
-**Safety rule built in:** an approval from the old chat ("send it", "ship it") never counts in the new one. Anything that leaves your computer is shown again and waits for a fresh OK.
+## Lo que hace
 
-## Why it works across accounts
+Escribís **`/retomar`** en cualquier chat de Claude Code y aparece la lista de tus chats.
 
-Claude Code stores every chat as a local file in `~/.claude/projects`. Every account and every window of the desktop app on the same computer reads that same folder, so a chat from one account can be read from another. Nothing is uploaded anywhere: the script only reads local files and runs read-only `git`.
+Marcás uno o varios, tocás el botón y **cada uno se abre en un chat nuevo que ya sabe todo**. Antes de contestarte, ese chat nuevo:
 
-> This is not an account rotator. It does not switch accounts or bypass usage limits — you choose which account to use, as always. It only makes sure the new chat knows everything the old one knew.
+- **Lee la conversación entera:** todo lo que pediste, todo lo que contestaste y lo que corregiste.
+- **Revisa lo que se hizo:** los archivos que cambió, los mensajes y mails que salieron, lo que se publicó, con el texto completo.
+- **Mira qué pasó después:** si el tema siguió en otro chat, si hubo cambios en la carpeta, si alguien contestó un mensaje.
+- **Te cuenta en qué quedaron**, qué está hecho, qué falta y cuál era la pregunta que había quedado abierta.
 
-## Install
+Y sigue como si fuera el mismo chat: con el mismo rol, las mismas reglas y las mismas correcciones tuyas.
 
-Requires Claude Code (desktop app, CLI or IDE extension) and Python 3.8+.
+**Una regla de seguridad que no se negocia:** si en el chat viejo dijiste «mandalo» o «dale», eso no vale en el nuevo. Todo lo que salga hacia afuera (un mensaje, un mail, publicar, borrar, pagar) te lo vuelve a mostrar y espera que digas que sí otra vez.
 
-**macOS or Linux** — paste this in the Terminal:
+### Por qué funciona con varias cuentas
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
+Claude Code guarda cada chat como un archivo en tu computadora, en la carpeta `.claude/projects`. Todas las cuentas que uses en esa misma computadora guardan los chats en esa misma carpeta. Por eso, desde cualquier cuenta, `/retomar` puede leer un chat que empezaste con otra.
+
+> retomar **no cambia de cuenta ni esquiva los límites de uso**: vos elegís con qué cuenta seguir, como siempre. Lo que hace es que el chat nuevo sepa todo lo que sabía el viejo.
+
+---
+
+## Cómo instalarlo
+
+Hace falta tener **Claude Code**: la app de escritorio de Claude (pestaña «Code»), la versión de la terminal o la extensión del editor. **No hace falta cuenta de GitHub ni saber programar.**
+
+Elegí una de estas tres formas. La más fácil es la primera.
+
+### Opción 1 · Pedíselo a Claude (la más fácil)
+
+Abrí un chat nuevo en Claude Code, pegá este texto y mandalo:
+
+```text
+Instalá la habilidad retomar desde https://github.com/soyalantapia/claude-retomar
+- Si mi computadora es Windows, corré en PowerShell (no en cmd): irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
+- Si es Mac o Linux, bajá https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh a un archivo y corrélo con sh.
+Antes de correrlo, leé el instalador y contame en una línea qué hace.
+Si falta Python, o en Windows el comando python abre la Microsoft Store, explicame paso a paso cómo instalarlo desde python.org tildando "Add python.exe to PATH", y que después cierre y vuelva a abrir Claude Code.
+Al terminar, comprobá que en mi carpeta de usuario exista .claude/skills/retomar con SKILL.md y retomar.py (en Mac ~/.claude/skills/retomar, en Windows C:\Users\<mi usuario>\.claude\skills\retomar).
+Contame que se actualiza solo y cómo apagarlo, y recordame que /retomar funciona en un chat NUEVO (si no aparece, que cierre y vuelva a abrir Claude Code).
 ```
 
-**Windows** — paste this in PowerShell:
+Claude te puede pedir permiso para correr el comando: decile que sí. Cuando termine, **abrí un chat nuevo** y escribí `/retomar` (en el mismo chat donde lo instalaste todavía no aparece).
 
-```powershell
-irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
-```
+### Opción 2 · Windows, a mano
 
-Or by hand: copy `skill/retomar/` to `~/.claude/skills/retomar/`.
+**¿Qué es PowerShell?** Es una ventana de Windows donde se escriben comandos. Viene instalada en todas las computadoras con Windows.
 
-Then, in any Claude Code chat: `/retomar`
+1. **Instalá Python, si no lo tenés.** Entrá a [python.org/downloads](https://www.python.org/downloads/), bajá la versión para Windows y abrí el instalador. **Importante:** en la primera pantalla tildá la casilla **«Add python.exe to PATH»** y después tocá «Install Now».
+2. **Abrí PowerShell.** Tocá la tecla de Windows, escribí `PowerShell` y abrí la que dice «Windows PowerShell». Ojo: no es la ventana negra que se llama «Símbolo del sistema» (cmd); ahí este comando no anda.
+3. **Pegá esta línea y apretá Enter:**
 
-## Use
+   ```powershell
+   irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
+   ```
 
-| You type | What happens |
-|---|---|
-| `/retomar` | Last 20 chats |
-| `more` | The next 20 |
-| `/retomar billing` | Chats with that word, title matches first (add `--deep` to search inside every chat) |
-| a number | Claude reads that chat whole and picks it up |
+4. Cuando diga **«retomar quedó instalado»**, ya está. Cerrá PowerShell, **cerrá y volvé a abrir Claude Code**, y en un chat nuevo escribí `/retomar`.
 
-The script can also be used on its own:
+Si te dice que falta Python o se abre la Microsoft Store, volvé al paso 1.
 
-```bash
-python3 ~/.claude/skills/retomar/retomar.py list [--page N] [--per 20] [--search "words"] [--deep]
-python3 ~/.claude/skills/retomar/retomar.py read <number | session id or its first 8 characters>
-python3 ~/.claude/skills/retomar/retomar.py clean [--older-than DAYS]
-python3 ~/.claude/skills/retomar/retomar.py form [--lang en|es] [--search "words"]   # the form
-python3 ~/.claude/skills/retomar/retomar.py picker [--lang en|es]                    # clickable list with live search
-```
+### Opción 3 · Mac, a mano
 
-## Updates
+**¿Qué es la Terminal?** Es una app de la Mac donde se escriben comandos. Viene instalada en todas las Mac.
 
-retomar updates itself: at most once a day, when you run `/retomar`, it checks GitHub for a newer version and installs it. It only installs a file that runs, and if your `SKILL.md` was customized (it no longer has the `<!-- retomar:managed -->` line), it keeps yours and updates only the script. To update right now: `python3 ~/.claude/skills/retomar/retomar.py update`. To turn automatic updates off: set `RETOMAR_NO_UPDATE=1`.
+1. **Abrí la Terminal.** Apretá `Cmd` + `Espacio`, escribí `Terminal` y apretá Enter.
+2. **Pegá esta línea y apretá Enter:**
 
-## Privacy
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
+   ```
 
-- Your chats never leave your computer. The only network request is the daily update check, which downloads retomar itself from GitHub.
-- The briefs are saved in `~/.claude/retomar/` on your computer. They contain your conversations, including any secret you ever pasted into a chat or a command. Treat that folder like `~/.claude/projects`. Delete them with `retomar.py clean` (or `clean --older-than 30`): they are rebuilt on demand.
+3. Si te dice que falta Python, instalalo desde [python.org/downloads](https://www.python.org/downloads/) y volvé a pegar la línea.
+4. Cuando diga **«retomar quedó instalado»**, ya está. Abrí un chat nuevo en Claude Code y escribí `/retomar`.
 
-## Compatibility and limits
+---
 
-- macOS, Linux and Windows. Python 3.8+. On Windows, install Python from python.org and tick "Add python.exe to PATH" in the installer. git is optional (without it, the brief lists changed files instead of commits).
-- It sees the chats of this computer and this user. If you keep accounts apart with `CLAUDE_CONFIG_DIR`, set `RETOMAR_PROJECTS` to all their `projects` folders, separated by `:` (Windows: `;`).
-- Cloud and remote sessions are not on your computer, so they are not listed.
-- The first `/retomar` reads all your chats once and may take a few seconds; after that it is cached.
-- It reads Claude Code's local chat format, which is not a public API and may change.
-- Chats from other computers are not there unless you sync `~/.claude/projects`.
-- Very long chats produce long briefs; Claude reads them in parts.
+## Cómo se usa
 
-## Tests
+1. Abrí un chat nuevo en Claude Code y escribí **`/retomar`**.
+2. Aparece la lista de tus chats, del más nuevo al más viejo. **Marcá uno o varios.**
+3. ¿No está el que buscás? Escribí una palabra de su nombre en el campo de abajo y tocá el botón: te muestra solo los que coinciden.
+4. Tocá **«Abrir o buscar»**. Cada chat marcado se abre en un chat nuevo, aparte, y aparece en tu lista de chats.
+5. Entrá a cada uno: ya te cuenta en qué quedaron y sigue desde ahí.
 
-```bash
-python3 -m unittest discover tests
-```
+También podés escribir directo **`/retomar presupuesto`** y la lista aparece ya filtrada.
+
+> En la app de escritorio de Claude aparece la lista para marcar. En la versión de la terminal, Claude te muestra la lista en texto y le decís los números.
+
+---
+
+## Preguntas frecuentes
+
+**¿Necesito cuenta de GitHub?**
+No. El proyecto es público y se instala sin iniciar sesión.
+
+**¿Mis chats se suben a algún lado?**
+No. Todo pasa en tu computadora. Lo único que se conecta a internet es la actualización diaria, que baja la última versión de retomar desde acá.
+
+**¿Se actualiza solo?**
+Sí. Una vez por día, cuando usás `/retomar`, se fija si hay una versión nueva y la instala. Si la versión nueva viniera rota, no la instala y sigue con la que tenés.
+
+**¿Funciona entre dos computadoras distintas?**
+No. Lee los chats de la computadora donde lo usás.
+
+**¿Funciona con varias cuentas de Claude en la misma computadora?**
+Sí, para eso está. Si alguna vez separaste las cuentas en carpetas distintas con `CLAUDE_CONFIG_DIR`, mirá la sección técnica de abajo.
+
+**¿Puede mandar algo sin que yo lo sepa?**
+No. Todo lo que sale de tu computadora te lo muestra antes y espera tu OK en ese chat.
+
+**Lo instalé y /retomar no aparece.**
+Abrí un chat nuevo: las habilidades se cargan cuando arranca un chat. Si igual no aparece, cerrá Claude Code del todo y volvé a abrirlo.
+
+**¿Cómo lo desinstalo?**
+Borrá la carpeta `.claude/skills/retomar` de tu usuario. En Mac: `rm -rf ~/.claude/skills/retomar ~/.claude/retomar`. En Windows, desde PowerShell: `Remove-Item -Recurse -Force "$HOME\.claude\skills\retomar", "$HOME\.claude\retomar"`.
+
+**¿Algo no funciona?**
+Contalo en [Issues](https://github.com/soyalantapia/claude-retomar/issues) (con cuenta de GitHub) o avisale a quien te lo pasó.
+
+---
+
+## Privacidad
+
+- Tus chats nunca salen de tu computadora.
+- Los resúmenes que arma retomar quedan en la carpeta `.claude/retomar` de tu usuario. Tienen tus conversaciones, así que cuidala como cuidás tus chats. Se pueden borrar cuando quieras: se vuelven a armar solos.
+- El proyecto no tiene datos de nadie: es solo el programa.
+
+---
+
+## Para quienes saben (técnico)
+
+- Es una *skill* de Claude Code: `skill/retomar/SKILL.md` (las instrucciones que sigue Claude) y `skill/retomar/retomar.py` (el programa que lee los chats). Python 3.8 o más nuevo, sin dependencias. git es opcional.
+- Funciona en macOS, Linux y Windows. GitHub corre las pruebas en los tres sistemas, con Python 3.8 a 3.13, y una instalación real en cada cambio y todos los lunes.
+- Comandos:
+
+  ```bash
+  python3 ~/.claude/skills/retomar/retomar.py list [--page N] [--search "palabras"] [--deep]
+  python3 ~/.claude/skills/retomar/retomar.py read <número | id del chat>
+  python3 ~/.claude/skills/retomar/retomar.py form [--lang es|en] [--search "palabras"]
+  python3 ~/.claude/skills/retomar/retomar.py update
+  python3 ~/.claude/skills/retomar/retomar.py clean [--older-than DÍAS]
+  ```
+
+  En Windows usá `python` en lugar de `python3`.
+- Variables: `RETOMAR_PROJECTS` (carpetas de chats, separadas por `:`, o por `;` en Windows), `RETOMAR_CACHE` (dónde guarda los resúmenes), `RETOMAR_NO_UPDATE=1` (apaga la actualización automática).
+- Si cambiás tu `SKILL.md` y le sacás la línea `<!-- retomar:managed -->`, la actualización respeta tus instrucciones y solo actualiza el programa.
+- Pruebas: `python3 -m unittest discover tests`. Cambios: [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## English
+
+**Pick up any Claude Code chat where it stopped — even when that account ran out of usage.**
+
+**The problem.** You are deep into a long chat, the account runs out of usage, you switch to another account or open a new chat, and Claude knows nothing. You end up pasting summaries, re-explaining decisions and hoping nothing gets done twice.
+
+**What it does.** Type `/retomar` in any Claude Code chat, tick one or several chats, press the button, and each one opens in a new chat that already knows everything. Before answering, it reads the whole conversation, what was changed, sent or published (full text), what happened afterwards (later chats, new commits, replies), and tells you where it stopped, what is done, what is pending and the open question. Then it carries on with the same role and rules. An approval from the old chat ("send it") never counts in the new one.
+
+**Why it works across accounts.** Claude Code stores every chat as a local file in `.claude/projects`, shared by every account on the same computer. retomar does not switch accounts or bypass usage limits.
+
+**Install** (needs Claude Code and Python 3.8+; no GitHub account):
+
+- Ask Claude: open a chat and say *"Install the retomar skill from https://github.com/soyalantapia/claude-retomar using its install.sh (macOS/Linux) or install.ps1 (Windows). Read the installer first and tell me what it does."*
+- Windows (PowerShell): `irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex` — when installing Python, tick "Add python.exe to PATH".
+- macOS / Linux (Terminal): `curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh`
+
+**Updates.** Once a day it checks GitHub and installs a newer version, only if it runs; a customized `SKILL.md` is kept. `RETOMAR_NO_UPDATE=1` turns it off.
+
+**Privacy.** Your chats never leave your computer. Briefs are stored in `.claude/retomar`; delete them any time.
 
 ## License
-
-MIT
-
----
-
-## Español
-
-**Retomá cualquier chat de Claude Code donde quedó: desde otra cuenta, otra ventana o cuando se terminó el contexto.**
-
-### El problema
-
-Usás más de una cuenta de Claude. Una se queda sin cupo en medio de un chat largo, pasás a otra… y el chat nuevo no sabe nada. Terminás pegando resúmenes, volviendo a explicar decisiones y rezando para que nada se haga dos veces.
-
-### Qué hace
-
-`/retomar` es una habilidad (skill) de Claude Code. La escribís en cualquier chat nuevo:
-
-1. En la app de escritorio de Claude te muestra un **formulario con tus chats recientes**: marcás uno o varios y tocás el botón. **Cada uno se abre en una sesión nueva, en paralelo**, nunca en el chat donde escribiste `/retomar`, y aparece en tu lista de chats. ¿No está? Escribís una palabra en el formulario y te muestra solo los que coinciden, de todos. En otros lados te muestra tus **últimos 20 chats** en texto (decís **«más»** para los siguientes, o `/retomar facturación` para buscar).
-2. Cada sesión nueva arma un **expediente** de ese chat y lo lee entero antes de contestar:
-   - todo lo que escribiste y todo lo que contestaste, completo;
-   - lo que hizo Claude: archivos, comandos y **todo lo que salió, con el texto completo** (mensajes, mails, publicaciones, commits, eventos, borrados);
-   - la **carpeta de trabajo real** y la rama de git, de ese momento y de hoy;
-   - **lo que pasó después**: commits nuevos, cambios sin guardar y chats posteriores del mismo tema (te avisa si el tema siguió en otro lado);
-   - las bifurcaciones del chat y los chats que continúa.
-4. Revisa el `CLAUDE.md` de la carpeta, las memorias y cómo están los archivos hoy, comprueba lo que puede (sin mandar nada) y te dice **dónde quedaron, qué está hecho, qué falta y qué pregunta quedó abierta**.
-5. Después sigue como si fuera el mismo chat: el mismo rol, las mismas reglas, las mismas correcciones tuyas.
-
-**Regla de seguridad incluida:** un «mandalo» o «dale» del chat viejo nunca vale en el nuevo. Todo lo que sale de tu computadora se vuelve a mostrar y espera un OK nuevo.
-
-### Por qué funciona entre cuentas
-
-Claude Code guarda cada chat como un archivo en `~/.claude/projects`. Todas las cuentas y todas las ventanas de la app de escritorio en la misma computadora leen esa carpeta, así que un chat de una cuenta se puede leer desde otra. No se sube nada a ningún lado: el script solo lee archivos de tu compu y usa `git` en modo lectura.
-
-> No rota cuentas ni esquiva los límites de uso. Vos elegís qué cuenta usar, como siempre. Solo se asegura de que el chat nuevo sepa todo lo que sabía el viejo.
-
-### Instalar
-
-Hace falta Claude Code (app de escritorio, terminal o extensión del editor) y Python 3.8 o más nuevo.
-
-**Mac o Linux:** pegá esto en la Terminal.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
-```
-
-**Windows:** pegá esto en PowerShell.
-
-```powershell
-irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
-```
-
-Después, en cualquier chat de Claude Code: `/retomar`
-
-### Se actualiza solo
-
-Una vez por día, cuando usás `/retomar`, se fija en GitHub si hay una versión nueva y la instala. Solo instala un archivo que funciona, y si cambiaste tu `SKILL.md`, respeta el tuyo y actualiza solo el script. Para actualizar ya: `python3 ~/.claude/skills/retomar/retomar.py actualizar`. Para apagarlo: `RETOMAR_NO_UPDATE=1`.
-
-### Privacidad
-
-- Los expedientes quedan en `~/.claude/retomar/`, en tu computadora. Tienen tus conversaciones, incluida cualquier clave que alguna vez pegaste en un chat o un comando. Cuidá esa carpeta como cuidás `~/.claude/projects`. Se borran con `retomar.py limpiar` y se vuelven a armar solos.
-
-### Compatibilidad
-
-- Mac, Linux y Windows, con Python 3.8 o más nuevo. git es opcional. En Windows, instalá Python desde python.org y tildá «Add python.exe to PATH» en el instalador.
-- Ve los chats de esta computadora y este usuario. Si separás las cuentas con `CLAUDE_CONFIG_DIR`, poné en `RETOMAR_PROJECTS` todas sus carpetas `projects`, separadas por `:` (en Windows, `;`).
-- Las sesiones en la nube o remotas no están en tu computadora, así que no aparecen.
-- Tus chats nunca salen de tu computadora. Lo único que se conecta a internet es la actualización diaria, que baja retomar desde GitHub.
-
-### Licencia
 
 MIT
