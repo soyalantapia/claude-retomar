@@ -60,7 +60,7 @@ class RetomarTest(unittest.TestCase):
 
     def run_script(self, *args):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache, RETOMAR_NO_UPDATE='1')
-        p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, env=env)
+        p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, encoding='utf-8', errors='replace', env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout
 
@@ -197,12 +197,12 @@ class RetomarTest(unittest.TestCase):
     def test_bad_arguments_do_not_crash(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache, RETOMAR_NO_UPDATE='1')
         for args in (['clean', '--older-than', 'abc'], ['list', '--per', 'x'], ['list', '--per', '0']):
-            p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, env=env)
+            p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, encoding='utf-8', errors='replace', env=env)
             self.assertNotIn('Traceback', p.stderr, args)
 
     def test_missing_chats_folder_is_explained(self):
         env = dict(os.environ, RETOMAR_PROJECTS=os.path.join(self.tmp.name, 'nope'), RETOMAR_CACHE=self.cache, RETOMAR_NO_UPDATE='1')
-        p = subprocess.run([sys.executable, SCRIPT, 'list'], capture_output=True, text=True, env=env)
+        p = subprocess.run([sys.executable, SCRIPT, 'list'], capture_output=True, encoding='utf-8', errors='replace', env=env)
         self.assertIn('No chats folder found', p.stdout)
 
     def test_results_of_outgoing_actions_are_shown_as_data(self):
@@ -241,13 +241,14 @@ class RetomarTest(unittest.TestCase):
                            ('skill/retomar/SKILL.md', skill_text)):
             with open(os.path.join(remote, name), 'w', encoding='utf-8') as f:
                 f.write(text)
-        return 'file://' + remote.replace(os.sep, '/') + '/'
+        import pathlib
+        return pathlib.Path(remote).as_uri() + '/'
 
     def _run_update(self, inst, url):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache, RETOMAR_UPDATE_URL=url)
         env.pop('RETOMAR_NO_UPDATE', None)
         return subprocess.run([sys.executable, os.path.join(inst, 'retomar.py'), 'update'],
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, encoding='utf-8', errors='replace', env=env)
 
     def test_update_installs_a_newer_working_version(self):
         code = open(SCRIPT, encoding='utf-8').read()
@@ -275,7 +276,7 @@ class RetomarTest(unittest.TestCase):
 
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache, RETOMAR_NO_UPDATE='1')
-        p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)
+        p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, encoding='utf-8', errors='replace', env=env)
         self.assertNotEqual(p.returncode, 0)
 
 
