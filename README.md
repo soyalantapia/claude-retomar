@@ -34,12 +34,18 @@ Claude Code stores every chat as a local file in `~/.claude/projects`. Every acc
 
 ## Install
 
-Requires Python 3.8+ and Claude Code (CLI, desktop app or IDE extension).
+Requires Claude Code (desktop app, CLI or IDE extension) and Python 3.8+.
+
+**macOS or Linux** — paste this in the Terminal:
 
 ```bash
-git clone https://github.com/soyalantapia/claude-retomar.git
-cd claude-retomar
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
+```
+
+**Windows** — paste this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
 ```
 
 Or by hand: copy `skill/retomar/` to `~/.claude/skills/retomar/`.
@@ -65,10 +71,14 @@ python3 ~/.claude/skills/retomar/retomar.py form [--lang en|es] [--search "words
 python3 ~/.claude/skills/retomar/retomar.py picker [--lang en|es]                    # clickable list with live search
 ```
 
+## Updates
+
+retomar updates itself: at most once a day, when you run `/retomar`, it checks GitHub for a newer version and installs it. It only installs a file that runs, and if your `SKILL.md` was customized (it no longer has the `<!-- retomar:managed -->` line), it keeps yours and updates only the script. To update right now: `python3 ~/.claude/skills/retomar/retomar.py update`. To turn automatic updates off: set `RETOMAR_NO_UPDATE=1`.
+
 ## Privacy
 
+- Your chats never leave your computer. The only network request is the daily update check, which downloads retomar itself from GitHub.
 - The briefs are saved in `~/.claude/retomar/` on your computer. They contain your conversations, including any secret you ever pasted into a chat or a command. Treat that folder like `~/.claude/projects`. Delete them with `retomar.py clean` (or `clean --older-than 30`): they are rebuilt on demand.
-- Nothing is sent anywhere by the script.
 
 ## Compatibility and limits
 
@@ -124,17 +134,25 @@ Claude Code guarda cada chat como un archivo en `~/.claude/projects`. Todas las 
 
 ### Instalar
 
-Hace falta Python 3.8 o más nuevo y Claude Code (terminal, app de escritorio o extensión del editor).
+Hace falta Claude Code (app de escritorio, terminal o extensión del editor) y Python 3.8 o más nuevo.
+
+**Mac o Linux:** pegá esto en la Terminal.
 
 ```bash
-git clone https://github.com/soyalantapia/claude-retomar.git
-cd claude-retomar
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.sh | sh
 ```
 
-O a mano: copiá `skill/retomar/` a `~/.claude/skills/retomar/`.
+**Windows:** pegá esto en PowerShell.
+
+```powershell
+irm https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/install.ps1 | iex
+```
 
 Después, en cualquier chat de Claude Code: `/retomar`
+
+### Se actualiza solo
+
+Una vez por día, cuando usás `/retomar`, se fija en GitHub si hay una versión nueva y la instala. Solo instala un archivo que funciona, y si cambiaste tu `SKILL.md`, respeta el tuyo y actualiza solo el script. Para actualizar ya: `python3 ~/.claude/skills/retomar/retomar.py actualizar`. Para apagarlo: `RETOMAR_NO_UPDATE=1`.
 
 ### Privacidad
 
@@ -145,7 +163,7 @@ Después, en cualquier chat de Claude Code: `/retomar`
 - Mac, Linux y Windows, con Python 3.8 o más nuevo. git es opcional.
 - Ve los chats de esta computadora y este usuario. Si separás las cuentas con `CLAUDE_CONFIG_DIR`, poné en `RETOMAR_PROJECTS` todas sus carpetas `projects`, separadas por `:` (en Windows, `;`).
 - Las sesiones en la nube o remotas no están en tu computadora, así que no aparecen.
-- El script no manda nada a ningún lado.
+- Tus chats nunca salen de tu computadora. Lo único que se conecta a internet es la actualización diaria, que baja retomar desde GitHub.
 
 ### Licencia
 

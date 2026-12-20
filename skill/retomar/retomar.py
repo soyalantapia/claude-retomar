@@ -20,8 +20,12 @@ Where chats are read from: $RETOMAR_PROJECTS (several folders separated by the s
 separator), else $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects.
 Where briefs are written: $RETOMAR_CACHE, else ~/.claude/retomar.
 
-The script reads local files and runs read-only git. It writes only to its cache folder.
-Nothing is sent anywhere.
+  retomar.py update                                check GitHub for a newer version now and install it
+
+The script reads local files and runs read-only git. It writes only to its cache folder and,
+when it updates itself, to its own folder. Your chats never leave your computer: the only
+network request is, at most once a day, downloading the newest version of retomar itself
+from GitHub. Set RETOMAR_NO_UPDATE=1 to turn that off.
 """
 import datetime
 import glob
@@ -40,6 +44,9 @@ import unicodedata
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
+__version__ = '1.2.0'
+UPDATE_URL = os.environ.get('RETOMAR_UPDATE_URL') or 'https://raw.githubusercontent.com/soyalantapia/claude-retomar/main/'
+MANAGED_MARK = '<!-- retomar:managed -->'  # a SKILL.md with this line is replaced on update; a customized one is kept
 HOME = os.path.expanduser('~')
 _config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
 ROOTS = [p for p in (os.environ.get('RETOMAR_PROJECTS') or os.path.join(_config, 'projects')).split(os.pathsep) if p]
@@ -774,7 +781,7 @@ PICKER_TEXT = {
            'clear': 'Clear', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
            'days': 'Mon Tue Wed Thu Fri Sat Sun', 'temp': 'temporary folder',
            'sr': 'Your recent Claude Code chats, with search, to pick one or several to resume.'},
-    'es': {'search': 'Buscar: CFO, MoraIA, cliente', 'auto': 'Ver automáticos', 'more': 'Mostrar 20 más',
+    'es': {'search': 'Buscar: factura, web, cliente', 'auto': 'Ver automáticos', 'more': 'Mostrar 20 más',
            'none': 'No hay chats con esas palabras.', 'count': 'Mostrando {a} de {b}', 'today': 'hoy', 'yesterday': 'ayer',
            'one': 'Retomá el chat «{t}» (id {i})',
            'many': 'Retomá estos {n} chats, cada uno en una sesión nueva, al mismo tiempo: {list}',
@@ -878,7 +885,7 @@ FORM_TEXT = {
            'days': 'Mon Tue Wed Thu Fri Sat Sun', 'temp': 'temporary folder', 'matching': 'Chats with «{s}»',
            'field': 'search'},
     'es': {'header': 'Detalles de los chats', 'q': '¿Qué chats retomo? Cada uno se abre en una sesión nueva.',
-           'search': '¿No está? Escribí una palabra y tocá el botón: te muestro solo los chats que la tengan, de todos', 'ph': 'CFO, MoraIA, cliente', 'skip': 'Cancelar',
+           'search': '¿No está? Escribí una palabra y tocá el botón: te muestro solo los chats que la tengan, de todos', 'ph': 'factura, web, cliente', 'skip': 'Cancelar',
            'go': 'Abrir o buscar', 'none': 'No hay chats con «{s}». Probá con otra palabra.',
            'today': 'hoy', 'yesterday': 'ayer', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
            'days': 'lun mar mié jue vie sáb dom', 'temp': 'carpeta temporal', 'matching': 'Chats con «{s}»',
@@ -941,15 +948,85 @@ def cmd_form(args):
 </form>""")
 
 
+# ---------- self-update ----------
+
+def _version_tuple(v):
+    try:
+        return tuple(int(x) for x in v.strip().split('.'))
+    except Exception:
+        return (0,)
+
+
+def _fetch(name, timeout=4):
+    import urllib.request
+    req = urllib.request.Request(UPDATE_URL + name, headers={'User-Agent': 'retomar-updater'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode('utf-8')
+
+
+def self_update(force=False, quiet=True):
+    """Once a day (or now, with force), install the newest retomar from GitHub. Never raises."""
+    say = (lambda m: None) if quiet else (lambda m: print(m))
+    if os.environ.get('RETOMAR_NO_UPDATE') and not force:
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.isdir(os.path.join(here, '..', '..', '.git')):
+        say('This is a development copy (a git checkout): update it with git pull.')
+        return
+    stamp = os.path.join(CACHE, 'last-update-check')
+    try:
+        if not force and time.time() - os.path.getmtime(stamp) < 86400:
+            return
+    except OSError:
+        pass
+    try:
+        open(stamp, 'w').close()
+        latest = _fetch('VERSION').strip()
+        if _version_tuple(latest) <= _version_tuple(__version__):
+            say(f'retomar {__version__} is up to date.')
+            return
+        code = _fetch('skill/retomar/retomar.py')
+        compile(code, 'retomar.py', 'exec')                      # never install something that does not run
+        if f"__version__ = '{latest}'" not in code:
+            raise ValueError('downloaded file does not match the published version')
+        updates = [('retomar.py', code)]
+        skill_path = os.path.join(here, 'SKILL.md')
+        try:
+            current_skill = open(skill_path, encoding='utf-8').read()
+        except OSError:
+            current_skill = ''
+        if MANAGED_MARK in current_skill:                         # a customized SKILL.md is left alone
+            skill = _fetch('skill/retomar/SKILL.md')
+            if MANAGED_MARK in skill and 'name: retomar' in skill:
+                updates.append(('SKILL.md', skill))
+        for name, text in updates:
+            fd, tmp = tempfile.mkstemp(dir=here, suffix='.tmp')
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(tmp, os.path.join(here, name))
+        print(f'(retomar updated from {__version__} to {latest})', file=sys.stderr)
+        say(f'Updated to {latest}.')
+    except Exception as e:  # offline, GitHub down, no permission: keep working with this version
+        say(f'Could not check for updates ({e.__class__.__name__}); keeping {__version__}.')
+
+
+def cmd_update(args):
+    self_update(force=True, quiet=False)
+
+
 if __name__ == '__main__':
     argv = sys.argv[1:]
-    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean', 'selector': 'picker', 'formulario': 'form'}
+    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean', 'selector': 'picker', 'formulario': 'form',
+               'actualizar': 'update'}
     flags = {'--buscar': '--search', '--pagina': '--page', '--por': '--per', '--a-fondo': '--deep',
              '--mas-viejos-que': '--older-than'}
     if argv:
         argv = [aliases.get(argv[0], argv[0])] + [flags.get(a, a) for a in argv[1:]]
-    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean, 'picker': cmd_picker, 'form': cmd_form}
+    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean, 'picker': cmd_picker, 'form': cmd_form,
+                'update': cmd_update}
     if not argv or argv[0] not in commands or (argv[0] == 'read' and len(argv) < 2):
         print(__doc__)
         sys.exit(1)
+    if argv[0] in ('list', 'form', 'picker'):  # the start of every /retomar: check for a new version once a day
+        self_update()
     commands[argv[0]](argv[1:])

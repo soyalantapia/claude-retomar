@@ -2,6 +2,7 @@
 name: retomar
 description: Pick up any Claude Code chat on this computer — from another account, another desktop-app window or a chat that ran out of context — as if it were the same chat. Shows the last 20 chats (say "more" for the next 20), the person picks one, and Claude reads the whole conversation, checks the folder and repository it worked in, verifies what is already done and continues from where it stopped. Triggers - "/retomar", "resume the chat X", "continue X here", "my account ran out, continue here", "retomá el chat X", "seguí lo de X", "se me acabó la cuenta, seguí acá".
 ---
+<!-- retomar:managed -->
 
 # Retomar — pick up a chat where it stopped
 
