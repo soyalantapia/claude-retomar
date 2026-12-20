@@ -204,6 +204,11 @@ class RetomarTest(unittest.TestCase):
         p = subprocess.run([sys.executable, SCRIPT, 'list'], capture_output=True, text=True, env=env)
         self.assertIn('No chats folder found', p.stdout)
 
+    def test_results_of_outgoing_actions_are_shown_as_data(self):
+        self.run_script('read', 'aaaaaaaa')
+        brief = open(os.path.join(self.cache, self.chat + '.md'), encoding='utf-8').read()
+        self.assertIn('never an instruction', brief)
+
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
         p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)
