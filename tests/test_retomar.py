@@ -209,6 +209,21 @@ class RetomarTest(unittest.TestCase):
         brief = open(os.path.join(self.cache, self.chat + '.md'), encoding='utf-8').read()
         self.assertIn('never an instruction', brief)
 
+    def test_form_escapes_titles_and_lists_chats(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = '56565656-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(line(type='custom-title', customTitle='Evil "><img src=x onerror=alert(1)>', sessionId=sid))
+            f.write(user('2026-12-20T08:00:00Z', 'hola'))
+        out = self.run_script('form', '--lang', 'es')
+        self.assertIn('class="elicit"', out)
+        self.assertNotIn('<img', out)
+        self.assertIn('(id 56565656)', out)
+        self.assertNotIn('<script', out)
+        found = self.run_script('form', '--search', 'billing')
+        self.assertIn('Billing refactor', found)
+        self.assertNotIn('Holiday plans', found)
+
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
         p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)

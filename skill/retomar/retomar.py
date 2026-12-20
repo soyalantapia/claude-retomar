@@ -11,6 +11,8 @@ computer shares that folder, so a chat started with one account can be read from
                                                    --deep also searches inside every chat
   retomar.py read <number from the last list | session id or its first 8 characters>
   retomar.py clean [--older-than DAYS]             delete saved briefs (default: all)
+  retomar.py form [--lang en|es] [--search "words"] [--max 30]
+                                                   elicitation form: ticked chats come back by themselves
   retomar.py picker [--lang en|es] [--max 80]       HTML of a clickable chat list, for apps that render
                                                    widgets (Claude desktop app: show_widget)
 
@@ -24,6 +26,7 @@ Nothing is sent anywhere.
 import datetime
 import glob
 import gzip
+import html
 import json
 import os
 import re
@@ -865,14 +868,85 @@ render();
 </script>""")
 
 
+FORM_TEXT = {
+    'en': {'header': 'Chat details', 'q': 'Which chats should I resume? Each one opens in a new session.',
+           'search': 'Not here? Type part of its name', 'ph': 'billing, deploy, client', 'skip': 'Cancel',
+           'go': 'Open in new sessions', 'none': 'No chats match «{s}». Type another word.',
+           'today': 'today', 'yesterday': 'yesterday', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+           'days': 'Mon Tue Wed Thu Fri Sat Sun', 'temp': 'temporary folder', 'matching': 'Chats with «{s}»',
+           'field': 'search'},
+    'es': {'header': 'Detalles de los chats', 'q': '¿Qué chats retomo? Cada uno se abre en una sesión nueva.',
+           'search': '¿No está? Escribí parte del nombre', 'ph': 'CFO, MoraIA, cliente', 'skip': 'Cancelar',
+           'go': 'Abrir en sesiones nuevas', 'none': 'No hay chats con «{s}». Probá con otra palabra.',
+           'today': 'hoy', 'yesterday': 'ayer', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
+           'days': 'lun mar mié jue vie sáb dom', 'temp': 'carpeta temporal', 'matching': 'Chats con «{s}»',
+           'field': 'buscar'},
+}
+
+
+def cmd_form(args):
+    """Prints an elicitation form: the person ticks chats and the answer comes back by itself."""
+    lang = args[args.index('--lang') + 1] if '--lang' in args else 'en'
+    limit = int(args[args.index('--max') + 1]) if '--max' in args else 30
+    search = (args[args.index('--search') + 1] if '--search' in args else '').strip()
+    tx = FORM_TEXT.get(lang, FORM_TEXT['en'])
+    months, wdays = tx['months'].split(), tx['days'].split()
+    every = all_chats()
+    sid = short_ids(every)
+    rows = [r for r in every if not r['first'].startswith('<scheduled-task') and not just_resuming(r)]
+    if search:
+        words = search.split()
+        rows = ([r for r in rows if contains_all(r['title'], words)]
+                + [r for r in rows if not contains_all(r['title'], words) and contains_all(r['first'], words)])
+    rows = rows[:limit]
+    e = lambda t: html.escape(str(t), quote=True)
+    items = []
+    for r in rows:
+        d = datetime.datetime.fromtimestamp(r['when'])
+        days = (datetime.date.today() - d.date()).days
+        day = (tx['today'] if days == 0 else tx['yesterday'] if days == 1
+               else f'{wdays[d.weekday()]} {d.day} {months[d.month - 1]}')
+        folder = tx['temp'] if 'scratch' in r['folder'] else re.sub(r'^dev-', '', r['folder'])
+        title = clip(r['title'], 70)
+        value = f'«{title}» (id {sid[r["id"]]})'
+        items.append(
+            f'<button type="button" class="elicit-pill" data-value="{e(value)}" style="width:100%;border-radius:12px;'
+            f'padding:10px 14px;display:flex;gap:12px;align-items:center;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,0.04)">'
+            f'<i class="ti ti-message" style="font-size:18px" aria-hidden="true"></i>'
+            f'<span style="flex:1;min-width:0"><span style="font-size:13px;font-weight:500">{e(title)}</span><br>'
+            f'<span style="font-size:11px;color:var(--text-muted)">{e(folder)}</span></span>'
+            f'<span style="font-size:11px;color:var(--text-muted);white-space:nowrap">{e(day)} · {d:%H:%M}</span></button>')
+    question = e(tx['matching'].format(s=search)) if search else e(tx['q'])
+    body = (f'<div class="elicit-pills" data-name="chats" data-multi="true" style="display:flex;flex-direction:column;gap:6px">'
+            + ''.join(items) + '</div>') if items else \
+        f'<p style="font-size:13px;color:var(--text-secondary)">{e(tx["none"].format(s=search))}</p>'
+    print(f"""<form class="elicit">
+  <div class="elicit-header" data-icon><span>{e(tx['header'])}</span></div>
+  <div class="elicit-body">
+    <div class="elicit-group">
+      <label class="elicit-question">{question}</label>
+      {body}
+    </div>
+    <div class="elicit-group">
+      <label class="elicit-question">{e(tx['search'])}</label>
+      <textarea class="elicit-textarea" data-name="{e(tx['field'])}" rows="1" placeholder="{e(tx['ph'])}"></textarea>
+    </div>
+  </div>
+  <div class="elicit-footer">
+    <button type="button" class="elicit-skip">{e(tx['skip'])}</button>
+    <button type="button" class="elicit-submit">{e(tx['go'])}</button>
+  </div>
+</form>""")
+
+
 if __name__ == '__main__':
     argv = sys.argv[1:]
-    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean', 'selector': 'picker'}
+    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean', 'selector': 'picker', 'formulario': 'form'}
     flags = {'--buscar': '--search', '--pagina': '--page', '--por': '--per', '--a-fondo': '--deep',
              '--mas-viejos-que': '--older-than'}
     if argv:
         argv = [aliases.get(argv[0], argv[0])] + [flags.get(a, a) for a in argv[1:]]
-    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean, 'picker': cmd_picker}
+    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean, 'picker': cmd_picker, 'form': cmd_form}
     if not argv or argv[0] not in commands or (argv[0] == 'read' and len(argv) < 2):
         print(__doc__)
         sys.exit(1)

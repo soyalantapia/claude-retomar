@@ -17,38 +17,36 @@ The script is `~/.claude/skills/retomar/retomar.py`. Always use it; do not searc
 
 ## Step 1 · Choose the chat
 
-**If the request already carries an id** ("/retomar «billing refactor» (id 5eed88c4)" or "Resume the chat «…» (id …)"), show nothing: go straight to step 2 with that id.
+**When the person runs /retomar, chats open by themselves, each one in a new session, never in the chat where they typed it** — even if they pick only one. This chat only opens sessions and reports. (If you have no way to start sessions, see "Without sessions" below.)
 
-**If it carries several** ("Resume these 3 chats, each one in a new session, at the same time: «A» (id …) · «B» (id …)"), the person wants them in parallel, each in its own session, started from scratch and not as a copy of this chat. If you have a tool to start separate sessions (in the Claude desktop app: `start_session`), start one per chat in a single message: fresh context (never a fork), sharing this folder, the chat title as the session title, and as the prompt `/retomar «<title>» (id <id>)` followed by "Resume this chat with the retomar skill: read its whole brief, check its folder and related chats, tell the person where it stopped and carry on as that same chat. Send nothing outside without a new OK in this session." Then list which session resumes which chat, with a link to each, and stop: this chat resumes none of them. Without such a tool, say so and offer to resume them one at a time here.
+**The one exception: this chat IS the session opened to resume.** You can tell because its first message says "Resume this chat with the retomar skill". Then take the id from that message and go straight to step 2, without showing anything or opening another session.
 
-If the person already named it ("/retomar billing refactor"), search:
+### 1. Show the form
 
-```bash
-python3 ~/.claude/skills/retomar/retomar.py list --search "<word from the title>"
-```
-
-Otherwise, **if you have a tool that renders HTML widgets in the chat** (in the Claude desktop app: `show_widget`; load its instructions first if the tool asks for that), show the clickable picker:
+If you have a tool that renders widgets in the chat (in the Claude desktop app: `show_widget`; load its instructions first if the tool asks, the `elicitation` module), run:
 
 ```bash
-python3 ~/.claude/skills/retomar/retomar.py picker --lang <en|es>
+python3 ~/.claude/skills/retomar/retomar.py form --lang <en|es> [--search "<words the person gave>"]
 ```
 
-Pass the command's output, unchanged and whole, as the widget code. Before the widget, write one short line ("Tick the chats to resume — one, or several to run in parallel; you can search by any word.") and nothing else. The person ticks one or more chats and presses the button; their next message carries the ids (see the start of this step).
+Pass the output, unchanged and whole, as the widget code. Before it, one line ("Tick the chats to resume; each one opens in a new session"). After it, end your message: the answer comes back by itself when the person presses the button.
 
-Without a widget tool, show the last 20 as text:
+### 2. Read the answer
 
-```bash
-python3 ~/.claude/skills/retomar/retomar.py list
-```
+It comes in one line, e.g. "Chat details — Chats: «billing refactor» (id 5eed88c4), «Leads» (id 18ec095c) · Search: deploy".
 
-Show the list as it comes out — number, title, when it was last used, folder — translating only the labels if needed. Do not summarize or reorder it. End with one line: "Tell me the number, or say "more" for the next 20."
+- **Chats**: each carries its "(id …)". Open the sessions (point 3).
+- **Search**: show the form again with `--search "<that>"`. If chats came too, open those first.
+- **Skipped the form**: open nothing; say so in one line.
+- A request typed by hand with ids ("Resume the chat «…» (id …)") is handled the same way.
 
-- "more", "next", "más" → `list --page 2`, then `--page 3`, and so on.
-- If they name something not on the page → `list --search "<text>"`.
-- The list may include this very chat (the one that just started with /retomar). If they pick it, tell them.
-- If several chats share a title, they are usually one chain: the same work carried from one account to the next, or a chat and its fork. Do not stop to ask: take the most recent, say so in one line ("Taking the 21:23 one, the newest; the others are earlier links of the same chain") and go on. If two have the same time, take the one without "(fork)". You check the others in step 4.
+### 3. Open one new session per chat
 
-Apart from that case, do nothing else until they choose. If you are unsure which number they meant, use the 8-character id shown in the list.
+With a tool to start separate sessions (Claude desktop app: `start_session`), start them all in one message: fresh context (never a fork), sharing this folder, the chat title as the session title, and as the prompt `/retomar «<title>» (id <id>)` followed by "Resume this chat with the retomar skill: read its whole brief, check its folder and related chats, tell the person where it stopped and carry on as that same chat. Send nothing outside without a new OK in this session." Then list which session resumes which chat, with a link to each, and stop. If two ticked chats share a title, open only the newest and say so.
+
+### Without a form or without sessions
+
+Without a widget tool, show the last 20 as text with `python3 ~/.claude/skills/retomar/retomar.py list` (`--search`, `--page 2`…), as it comes out, translating only the labels, and ask for the numbers. Without a tool to start sessions, say so and resume the chosen chat here, one at a time.
 
 ## Step 2 · Build the brief
 
