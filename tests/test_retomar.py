@@ -1,0 +1,136 @@
+"""Tests for retomar.py with made-up chats. Run: python3 -m unittest discover tests"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(__file__), '..', 'skill', 'retomar', 'retomar.py')
+
+
+def line(**kw):
+    return json.dumps(kw) + '\n'
+
+
+def user(ts, content, **extra):
+    return line(type='user', timestamp=ts, cwd=extra.get('cwd', '/nonexistent/shop'), gitBranch='main',
+                message={'role': 'user', 'content': content})
+
+
+def assistant(ts, blocks):
+    return line(type='assistant', timestamp=ts, cwd='/nonexistent/shop', message={'role': 'assistant', 'content': blocks})
+
+
+class RetomarTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.projects = os.path.join(self.tmp.name, 'projects')
+        self.cache = os.path.join(self.tmp.name, 'cache')
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        os.makedirs(folder)
+        self.chat = 'aaaaaaaa-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, self.chat + '.jsonl'), 'w') as f:
+            f.write(line(type='custom-title', customTitle='Billing refactor', sessionId=self.chat))
+            f.write(user('2026-12-18T10:00:00Z', 'As my backend lead, refactor the billing module'))
+            # a real message glued to a system notice: must not be lost
+            f.write(user('2026-12-18T10:05:00Z', [
+                {'type': 'text', 'text': '<system-reminder>internal notice</system-reminder>'},
+                {'type': 'text', 'text': 'Keep the old invoice numbers, do not renumber'}]))
+            f.write(assistant('2026-12-18T10:06:00Z', [
+                {'type': 'text', 'text': 'Done. Should I deploy?'},
+                {'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'cd /nonexistent/shop && git commit -m x && git push',
+                                                               'description': 'Commit and push'}},
+                {'type': 'tool_use', 'name': 'Edit', 'input': {'file_path': '/nonexistent/shop/billing.py'}}]))
+            # answer to a multiple-choice question
+            f.write(user('2026-12-18T10:07:00Z', [
+                {'type': 'tool_result', 'content': 'The user answered: "Deploy on Monday"'}]))
+            f.write(user('2026-12-18T10:08:00Z', 'Permission granted for this exact command only: rm -rf x'))
+        # a fork and a later chat on the same topic
+        for sid, title, ts in (('bbbbbbbb-1111-2222-3333-444444444444', 'Billing refactor (fork)', '2026-12-18T09:00:00Z'),
+                               ('cccccccc-1111-2222-3333-444444444444', 'Billing tests', '2026-12-19T09:00:00Z'),
+                               ('dddddddd-1111-2222-3333-444444444444', 'Holiday plans', '2026-12-17T09:00:00Z')):
+            with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+                f.write(line(type='custom-title', customTitle=title, sessionId=sid))
+                f.write(user(ts, 'hello ' + title))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_script(self, *args):
+        env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
+        p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_list_newest_first(self):
+        out = self.run_script('list')
+        order = [t for t in ('Billing tests', 'Billing refactor', 'Holiday plans') if t in out]
+        self.assertEqual(order, ['Billing tests', 'Billing refactor', 'Holiday plans'])
+        self.assertLess(out.index('Billing tests'), out.index('Holiday plans'))
+
+    def test_paging(self):
+        out = self.run_script('list', '--per', '2')
+        self.assertIn('More available: page 2', out)
+        out2 = self.run_script('list', '--per', '2', '--page', '2')
+        self.assertIn('3.', out2)
+
+    def test_search_title_first(self):
+        out = self.run_script('list', '--search', 'billing')
+        self.assertIn('Billing refactor', out)
+        self.assertNotIn('Holiday plans', out)
+
+    def test_spanish_aliases(self):
+        out = self.run_script('lista', '--buscar', 'holiday')
+        self.assertIn('Holiday plans', out)
+
+    def test_read_brief(self):
+        self.run_script('list', '--search', 'Billing refactor')
+        out = self.run_script('read', '1')
+        self.assertIn('Opened «Billing refactor', out)
+        brief = open(os.path.join(self.cache, self.chat + '.md'), encoding='utf-8').read()
+        # nothing the person said is lost
+        self.assertIn('Keep the old invoice numbers', brief)
+        self.assertIn('Deploy on Monday', brief)
+        self.assertNotIn('internal notice', brief)
+        self.assertNotIn('Permission granted', brief)
+        # what went out is listed with the full command
+        self.assertIn('git push', brief.split('## Related chats')[0])
+        self.assertIn('/nonexistent/shop/billing.py', brief)
+        # related chats: the fork and the later chat on the same topic
+        self.assertIn('same title, earlier', brief)
+        self.assertIn('later chat on the same topic', brief)
+        self.assertIn('Heads up: the topic continued', brief)
+        self.assertNotIn('Holiday plans', brief)
+
+    def test_chain_between_accounts(self):
+        # a short chat in another account that pastes the id of the long one to continue it
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = 'eeeeeeee-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(user('2026-12-20T09:00:00Z', 'Continue the chat with session id ' + self.chat))
+        self.run_script('read', 'eeeeeeee')
+        brief = open(os.path.join(self.cache, sid + '.md'), encoding='utf-8').read()
+        self.assertIn('this chat continues it (earlier link)', brief)
+        self.assertIn('This chat is a short continuation', brief)
+        self.run_script('read', 'aaaaaaaa')
+        brief = open(os.path.join(self.cache, self.chat + '.md'), encoding='utf-8').read()
+        self.assertIn('continues this chat (later link)', brief)
+
+    def test_search_by_words_any_order(self):
+        out = self.run_script('list', '--search', 'refactor billing')
+        self.assertIn('Billing refactor', out)
+
+    def test_clean(self):
+        self.run_script('read', 'aaaaaaaa')
+        out = self.run_script('clean')
+        self.assertIn('Deleted 1', out)
+
+    def test_unknown_number(self):
+        env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
+        p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)
+        self.assertNotEqual(p.returncode, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

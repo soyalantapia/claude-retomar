@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""retomar — list your Claude Code chats and build a full brief of one, so a new chat
+(another account, another desktop-app window, or after the context ran out) can pick it up.
+
+Claude Code keeps every chat as a .jsonl file under <config dir>/projects (by default
+~/.claude/projects). Every account and window that uses the same config dir on the same
+computer shares that folder, so a chat started with one account can be read from another.
+
+  retomar.py list [--page N] [--per 20]            chats, newest first
+  retomar.py list --search "words" [--deep]        chats with all the words (title first);
+                                                   --deep also searches inside every chat
+  retomar.py read <number from the last list | session id or its first 8 characters>
+  retomar.py clean [--older-than DAYS]             delete saved briefs (default: all)
+
+Where chats are read from: $RETOMAR_PROJECTS (several folders separated by the system path
+separator), else $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects.
+Where briefs are written: $RETOMAR_CACHE, else ~/.claude/retomar.
+
+The script reads local files and runs read-only git. It writes only to its cache folder.
+Nothing is sent anywhere.
+"""
+import datetime
+import glob
+import gzip
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
+HOME = os.path.expanduser('~')
+_config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
+ROOTS = [p for p in (os.environ.get('RETOMAR_PROJECTS') or os.path.join(_config, 'projects')).split(os.pathsep) if p]
+CACHE = os.environ.get('RETOMAR_CACHE') or os.path.join(HOME, '.claude', 'retomar')
+TEMP_DIRS = tuple({'/tmp', '/private/tmp', '/var/folders', tempfile.gettempdir()})
+
+NOISE = ('<system-reminder>', '<command-', '<local-command', 'Caveat:', '[Request interrupted',
+         'Base directory for this skill', '<task-notification', '<side-sessions-event',
+         'Another Claude session sent a message', 'Permission granted for this exact command',
+         'This session is being continued', '<pasted-image', 'Tool loaded.', 'Stop hook feedback',
+         'PreToolUse', 'PostToolUse', 'UserPromptSubmit hook', 'SessionStart hook')
+STOPWORDS = {'para', 'sobre', 'chat', 'fork', 'como', 'desde', 'hasta', 'revision', 'revisión', 'analisis',
+             'análisis', 'plan', 'nuevo', 'nueva', 'conversacion', 'conversación', 'continuidad', 'proyecto',
+             'with', 'from', 'about', 'review', 'analysis', 'project', 'session', 'that', 'this', 'the', 'and',
+             'site', 'sitio', 'fix', 'update', 'work', 'trabajo'}
+UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+LINK = r'https://claude\.ai/(?:artifact|public|share)/[\w-]+'
+# commands or tool names that send, publish, deploy, schedule, commit or delete something
+OUTGOING = (r'\bsend', r'reply', r'forward', r'publish', r'post_message', r'chat\.postMessage', r'create_draft',
+            r'git push', r'git commit', r'\bgh (pr|issue|release|repo)', r'curl[^|]*-X ?(POST|PUT|PATCH|DELETE)',
+            r'create[-_]?event', r'update[-_]?event', r'CalendarEvent', r'\bdelete', r'\brm -', r'\bdel ',
+            r'Remove-Item', r'trash', r'railway (up|deploy)', r'vercel', r'netlify', r'fly deploy',
+            r'firebase deploy', r'npm publish', r'\bdeploy', r'\bscp ', r'\brsync ', r'SendMessage', r'edit_version')
+BROWSER_TOOLS = ('mcp__claude-in-chrome', 'mcp__Claude_Browser', 'mcp__Control_Chrome', 'mcp__chrome-devtools',
+                 'mcp__playwright', 'mcp__puppeteer')
+IS_TURN = re.compile(r'"type":\s*"(user|assistant)"')
+IS_USER = re.compile(r'"type":\s*"user"')
+IS_TITLE = re.compile(r'"type":\s*"(custom-title|ai-title)"')
+MEMO = {}
+FIRST_KEEP = 3000  # characters of the first message kept for search and chain detection
+
+
+# ---------- helpers ----------
+
+def open_any(path, mode='r'):
+    if path.endswith('.gz'):
+        return gzip.open(path, 'rt', encoding='utf-8', errors='replace')
+    return open(path, mode, encoding='utf-8', errors='replace')
+
+
+def to_local(ts_iso):
+    try:
+        return datetime.datetime.fromisoformat(ts_iso.replace('Z', '+00:00')).astimezone()
+    except Exception:
+        return None
+
+
+def to_epoch(ts_iso, default):
+    d = to_local(ts_iso or '')
+    return d.timestamp() if d else default
+
+
+def when(ts):
+    d = datetime.datetime.fromtimestamp(ts)
+    days = (datetime.date.today() - d.date()).days
+    day = 'today' if days == 0 else 'yesterday' if days == 1 else d.strftime('%a %Y-%m-%d')
+    return f'{day} {d:%H:%M}'
+
+
+def stamp(ts_iso):
+    d = to_local(ts_iso or '')
+    return f'{d:%Y-%m-%d %H:%M}' if d else ''
+
+
+def encode_path(p):
+    """How Claude Code names a project folder: every character that is not a letter or digit becomes '-'."""
+    return re.sub(r'[^A-Za-z0-9]', '-', p)
+
+
+def short_folder(dirname):
+    home = encode_path(HOME)
+    name = dirname[len(home):] if dirname.startswith(home) else dirname
+    return name.strip('-') or '~'
+
+
+def clip(t, n):
+    t = re.sub(r'\s+', ' ', str(t)).strip()
+    return t if len(t) <= n else t[:n] + '…'
+
+
+def is_noise(t):
+    t = t.strip()
+    return (not t) or t.startswith(NOISE)
+
+
+def strip_system(t):
+    return re.sub(r'<system-reminder>.*?</system-reminder>', '', t, flags=re.S).strip()
+
+
+def user_text(content):
+    """What the person typed in a turn, block by block, without system notices."""
+    blocks = [content] if isinstance(content, str) else [
+        x.get('text', '') for x in (content or []) if isinstance(x, dict) and x.get('type') == 'text']
+    out = []
+    for b in blocks:
+        b = strip_system(b)
+        if not is_noise(b):
+            out.append(b)
+    return '\n'.join(out)
+
+
+def question_answers(content):
+    """Answers the person gave to multiple-choice questions (they come back as tool results)."""
+    out = []
+    for x in content if isinstance(content, list) else []:
+        if isinstance(x, dict) and x.get('type') == 'tool_result':
+            c = x.get('content')
+            txt = c if isinstance(c, str) else ' '.join(y.get('text', '') for y in (c or []) if isinstance(y, dict))
+            if 'The user answered' in txt or 'User has answered your question' in txt:
+                out.append(txt)
+    return out
+
+
+def is_scratch(k):
+    k2 = k.replace('\\', '/')
+    return (k.startswith(TEMP_DIRS) or '/scratch' in k2 or '/AppData/Local/Temp' in k2
+            or os.path.normcase(k) == os.path.normcase(HOME)
+            or os.path.normcase(k).startswith(os.path.normcase(os.path.join(HOME, '.claude'))))
+
+
+# ---------- list ----------
+
+def quick_info(path):
+    """Title, first request and last message time, reading only the head and the tail."""
+    key = f'{path}|{os.path.getmtime(path)}|{os.path.getsize(path)}'
+    if key in MEMO:
+        return MEMO[key]
+    title, first, requests, last = None, None, 0, None
+    try:
+        size = os.path.getsize(path)
+        with open_any(path) as f:
+            big = path.endswith('.gz') or size > 800_000
+            head = f.read(400_000) if big else f.read()
+            tail = ''
+            if not path.endswith('.gz') and size > 800_000:
+                f.seek(max(0, size - 1_500_000))
+                tail = f.read()
+            # .gz files are not read whole: gzip keeps the original file date, which is enough
+        for block in (head, tail):
+            for line in block.splitlines():
+                if IS_TURN.search(line):
+                    m = re.search(r'"timestamp":\s*"([^"]+)"', line)
+                    if m and (last is None or m.group(1) > last):
+                        last = m.group(1)
+                if IS_TITLE.search(line):
+                    try:
+                        d = json.loads(line)
+                        title = d.get('customTitle') or d.get('aiTitle') or title
+                    except Exception:
+                        pass
+        for line in head.splitlines():
+            if not IS_USER.search(line):
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            if d.get('isSidechain'):
+                continue
+            t = user_text((d.get('message') or {}).get('content'))
+            if not t:
+                continue
+            requests += 1
+            if first is None:
+                first = clip(re.sub(r'</?pasted_content[^>]*>', '', t), FIRST_KEEP)
+    except Exception:
+        pass
+    if path.endswith('.gz'):
+        last = None
+    MEMO[key] = (title, first, requests, last)
+    return MEMO[key]
+
+
+def load_memo():
+    try:
+        with open(os.path.join(CACHE, 'memo.json'), encoding='utf-8') as f:
+            MEMO.update(json.load(f))
+    except Exception:
+        pass
+
+
+def save_memo(live_keys):
+    os.makedirs(CACHE, exist_ok=True)
+    keep = {k: v for k, v in MEMO.items() if k in live_keys}  # drop entries of old file versions
+    with open(os.path.join(CACHE, 'memo.json'), 'w', encoding='utf-8') as f:
+        json.dump(keep, f)
+
+
+def all_chats():
+    load_memo()
+    by_id = {}
+    for root in ROOTS:
+        for path in glob.glob(os.path.join(root, '*', '*.jsonl')) + glob.glob(os.path.join(root, '*', '*.jsonl.gz')):
+            sid = os.path.basename(path).split('.')[0]
+            m = os.path.getmtime(path)
+            if sid not in by_id or m > by_id[sid]['mtime']:
+                by_id[sid] = {'id': sid, 'path': path, 'mtime': m,
+                              'folder': short_folder(os.path.basename(os.path.dirname(path)))}
+    rows, live = [], set()
+    for r in by_id.values():
+        live.add(f"{r['path']}|{r['mtime']}|{os.path.getsize(r['path'])}")
+        title, first, requests, last = quick_info(r['path'])
+        if requests == 0:
+            continue
+        r.update(title=title or clip(first or '', 70), first=first or '', when=to_epoch(last, r['mtime']), last=last)
+        rows.append(r)
+    save_memo(live)
+    return sorted(rows, key=lambda r: -r['when'])
+
+
+def contains_all(text, words):
+    t = text.lower()
+    return all(w in t for w in words)
+
+
+def deep_match(path, words):
+    try:
+        with open_any(path) as f:
+            return contains_all(f.read(), words)
+    except Exception:
+        return False
+
+
+def cmd_list(args):
+    def opt(name, default=None):
+        return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+    page, per = int(opt('--page', 1)), int(opt('--per', 20))
+    search = (opt('--search') or '').lower().strip()
+    rows, cut = all_chats(), None
+    if search:
+        words = search.split()
+        in_title = [r for r in rows if contains_all(r['title'], words)]
+        rest = [r for r in rows if r not in in_title and contains_all(f"{r['first']} {r['folder']}", words)]
+        if '--deep' in args:
+            seen = {r['id'] for r in in_title + rest}
+            rest += [r for r in rows if r['id'] not in seen and deep_match(r['path'], words)]
+        rows, cut = in_title + rest, len(in_title)
+    start = (page - 1) * per
+    shown = rows[start:start + per]
+    numbers = {}
+    print(f'Chats with «{search}» · page {page}\n' if search else f'Chats, newest first · page {page} ({per} per page)\n')
+    for i, r in enumerate(shown, start=start + 1):
+        if cut is not None and i == cut + 1:
+            print('\n   — not in the title, but in the first message' + (' or inside the chat' if '--deep' in args else '') + ' —')
+        numbers[str(i)] = r['id']
+        print(f"{i:>3}. {r['title'][:70]}  ·  {when(r['when'])}  ·  {r['folder']}  ·  id {r['id'][:8]}")
+        if r['first'] and r['first'][:50] not in r['title']:
+            print(f"     started with: «{clip(r['first'], 110)}»")
+    if not shown:
+        print('No chats on this page.' + ('' if '--deep' in args or not search else ' Try again with --deep.'))
+    os.makedirs(CACHE, exist_ok=True)
+    with open(os.path.join(CACHE, 'last-list.json'), 'w', encoding='utf-8') as f:
+        json.dump(numbers, f)  # only the last list counts; prefer the 8-character id when in doubt
+    if len(rows) > start + per:
+        print(f'\nMore available: page {page + 1}.')
+
+
+# ---------- read ----------
+
+def resolve(key, rows):
+    if key.isdigit() and len(key) <= 4:
+        try:
+            with open(os.path.join(CACHE, 'last-list.json'), encoding='utf-8') as f:
+                listed = json.load(f)
+        except Exception:
+            listed = {}
+        if key in listed:
+            key = listed[key]
+        elif not any(r['id'].startswith(key) for r in rows):
+            sys.exit(f'Number {key} is not in the last list. Show the list again.')
+    matches = [r for r in rows if r['id'].startswith(key)]
+    if len(matches) > 1:
+        sys.exit(f'Several chats start with {key}: give more characters of the id.')
+    if matches:
+        return matches[0]
+    sys.exit(f'Chat {key} not found.')
+
+
+GIT_OK = shutil.which('git') is not None
+
+
+def git(folder, *args):
+    if not GIT_OK or not folder or not os.path.isdir(folder):
+        return ''
+    try:
+        p = subprocess.run(['git', '-C', folder, *args], capture_output=True, text=True, timeout=20,
+                           encoding='utf-8', errors='replace')
+        return p.stdout.strip() if p.returncode == 0 else ''
+    except Exception:
+        return ''
+
+
+PATH_START = r'(?:~|/|\./|[A-Za-z]:[\\/])'
+
+
+def files_from_shell(cmd):
+    """Files a shell command creates or changes (>, >>, cp, mv, tee, sed -i)."""
+    out = []
+    out += re.findall(r'(?<![<>&0-9])>{1,2}\s*(' + PATH_START + r'[^\s;&|<>]+)', cmd)
+    out += re.findall(r'\b(?:cp|mv|copy|move)\s+(?:-\w+\s+)*\S+(?:\s+\S+)*?\s+(' + PATH_START + r'[^\s;&|]+)', cmd)
+    out += re.findall(r'\btee\s+(?:-a\s+)?(' + PATH_START + r'[^\s;&|]+)', cmd)
+    out += re.findall(r'\bsed\s+-i[^\n;&|]*?\s(' + PATH_START + r'[^\s;&|]+)\s*(?:$|[;&|])', cmd)
+    return [o for o in out if not o.startswith('/dev/') and not is_scratch(os.path.expanduser(o))]
+
+
+def folders_from_shell(cmd):
+    return re.findall(r'(?:^|[;&|]\s*)cd\s+(?:/d\s+)?("?' + PATH_START + r'[^\s;&|"]+)', cmd)
+
+
+def cmd_read(args):
+    rows = all_chats()
+    chat = resolve(args[0], rows)
+    events = []  # (iso ts, WHO, text)
+    cwds, branches, cds = {}, {}, {}
+    files, outgoing, sites, links, skills, agents, tools = {}, [], [], [], [], [], {}
+    mentioned, own_times = [], []
+    browser = [0, '']
+    first_ts = last_ts = None
+
+    def flush_browser():
+        if browser[0]:
+            events.append((browser[1], 'ACTION', f'Used the browser ({browser[0]} actions)'))
+            browser[0] = 0
+
+    def action(ts, text):
+        flush_browser()
+        events.append((ts, 'ACTION', text))
+
+    with open_any(chat['path']) as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            if d.get('isSidechain'):
+                continue
+            if d.get('cwd'):
+                cwds[d['cwd']] = cwds.get(d['cwd'], 0) + 1
+            if d.get('gitBranch'):
+                branches[d['gitBranch']] = branches.get(d['gitBranch'], 0) + 1
+            ts = d.get('timestamp') or ''
+            if ts:
+                first_ts = first_ts or ts
+                last_ts = ts
+            kind, c = d.get('type'), (d.get('message') or {}).get('content')
+            raw = json.dumps(c, ensure_ascii=False) if c else ''
+            mentioned += re.findall(r'local_(' + UUID + ')', raw)
+            if kind == 'summary' and d.get('summary'):
+                flush_browser()
+                events.append((ts, 'SUMMARY', d['summary']))
+            elif kind == 'user':
+                whole = c if isinstance(c, str) else ' '.join(
+                    x.get('text', '') for x in (c or []) if isinstance(x, dict) and x.get('type') == 'text')
+                if 'This session is being continued from a previous conversation' in whole:
+                    flush_browser()
+                    events.append((ts, 'SUMMARY', strip_system(whole)))
+                else:
+                    t = user_text(c)
+                    if t:
+                        flush_browser()
+                        events.append((ts, 'USER', t))
+                for a in question_answers(c):
+                    flush_browser()
+                    events.append((ts, 'USER', '(answered a multiple-choice question) ' + a))
+                for u in re.findall(LINK, raw):
+                    if u not in links:
+                        links.append(u)
+            elif kind == 'assistant' and isinstance(c, list):
+                for x in c:
+                    if x.get('type') == 'text' and x.get('text', '').strip():
+                        flush_browser()
+                        events.append((ts, 'CLAUDE', x['text']))
+                        for u in re.findall(LINK, x['text']):
+                            if u not in links:
+                                links.append(u)
+                    elif x.get('type') == 'tool_use':
+                        n, inp = x.get('name', ''), x.get('input') or {}
+                        nshort = n.split('__')[-1]
+                        if n.startswith(BROWSER_TOOLS):
+                            u = inp.get('url')
+                            if u and u not in sites and u not in ('back', 'forward'):
+                                sites.append(u)
+                            browser[0] += 1
+                            browser[1] = ts
+                            continue
+                        if n.startswith('mcp__ccd_turn') or n in ('ToolSearch', 'TodoWrite', 'Read', 'Glob', 'Grep'):
+                            continue
+                        tools[nshort] = tools.get(nshort, 0) + 1
+                        if n in ('Edit', 'Write', 'NotebookEdit', 'MultiEdit'):
+                            p = inp.get('file_path', '')
+                            files[p] = files.get(p, 0) + 1
+                            action(ts, f'{n} {p}')
+                        elif n in ('Bash', 'PowerShell'):
+                            own_times.append(to_epoch(ts, 0))
+                            cmd = inp.get('command', '')
+                            desc = inp.get('description') or clip(cmd, 160)
+                            action(ts, f'Shell: {desc} · `{clip(cmd, 220)}`')
+                            for p in files_from_shell(cmd):
+                                files[p] = files.get(p, 0) + 1
+                            for k in folders_from_shell(cmd):
+                                k = os.path.expanduser(k.strip('"').rstrip('/\\'))
+                                cds[k] = cds.get(k, 0) + 1
+                            if any(re.search(r, cmd) for r in OUTGOING):
+                                outgoing.append((ts, desc, cmd))
+                        elif n in ('Agent', 'Task'):
+                            agents.append(f"{stamp(ts)} · {inp.get('description', '')}")
+                            action(ts, f"Launched an agent: {inp.get('description', '')}")
+                        elif n == 'Skill':
+                            skills.append(inp.get('skill', ''))
+                            action(ts, f"Used the skill {inp.get('skill', '')}")
+                        else:
+                            summary = json.dumps(inp, ensure_ascii=False)
+                            action(ts, f'{nshort} {clip(summary, 260)}')
+                            if any(re.search(r, n) for r in OUTGOING):
+                                outgoing.append((ts, nshort, summary))
+    flush_browser()
+
+    title = chat['title']
+    useful = {k: v for k, v in cwds.items() if not is_scratch(k)} or cwds
+    folder = max(useful, key=useful.get) if useful else ''
+    opened_in = folder
+    real_cds = {k: v for k, v in cds.items() if os.path.isdir(k) and not is_scratch(k)}
+    if real_cds:
+        top = max(real_cds, key=real_cds.get)
+        if top != folder and real_cds[top] >= 3:
+            folder = top
+    claude_idx = [i for i, e in enumerate(events) if e[1] == 'CLAUDE']
+    full = set(claude_idx[-12:])
+    requests = [e for e in events if e[1] == 'USER']
+
+    # related chats: the chain of continuations, forks, and later chats on the same topic
+    related = {}
+    by_id = {r['id']: r for r in rows}
+    user_words = ' '.join(t for _, w, t in events if w in ('USER', 'SUMMARY'))
+    for sid in re.findall(UUID, user_words) + mentioned:
+        if sid != chat['id'] and sid in by_id:
+            related.setdefault(sid, 'this chat continues it (earlier link)' if by_id[sid]['when'] <= chat['when']
+                               else 'named in this chat')
+    base = re.sub(r'\s*\(fork\)\s*$', '', title).strip().lower()
+    for r in rows:
+        if r['id'] == chat['id']:
+            continue
+        if chat['id'] in r['first']:
+            related[r['id']] = 'continues this chat (later link)'
+        elif re.sub(r'\s*\(fork\)\s*$', '', r['title']).strip().lower() == base and r['id'] not in related:
+            related[r['id']] = ('same title, later: fork or later link' if r['when'] > chat['when']
+                                else 'same title, earlier: original or older link')
+        elif r['when'] > chat['when'] and len(base) > 3 and base in r['first'].lower():
+            related.setdefault(r['id'], 'later chat that names it')
+    keys = {w for w in re.findall(r'[a-záéíóúñü0-9]{4,}', base) if w not in STOPWORDS}
+    if keys:
+        later = [r for r in rows if r['id'] != chat['id'] and r['id'] not in related and r['when'] > chat['when']
+                 and keys & set(re.findall(r'[a-záéíóúñü0-9]{4,}', r['title'].lower()))]
+        for r in later[:8]:
+            related[r['id']] = 'later chat on the same topic'
+
+    # the folder: commits during and after the chat, memory, files changed
+    is_git = bool(git(folder, 'rev-parse', '--git-dir'))
+    start_s = to_local(first_ts).strftime('%Y-%m-%d %H:%M:%S') if to_local(first_ts or '') else None
+    end_s = datetime.datetime.fromtimestamp(chat['when'] + 120).strftime('%Y-%m-%d %H:%M:%S')
+    log_fmt = ['--format=@@%h %ad %s', '--date=format:%Y-%m-%d %H:%M', '--name-only']
+    during_raw = git(folder, 'log', *log_fmt, f'--since={start_s}', f'--until={end_s}', '-n', '100') \
+        if is_git and start_s else ''
+    after_raw = git(folder, 'log', *log_fmt, f'--since={end_s}', '-n', '100') if is_git else ''
+    status = git(folder, 'status', '--short') if is_git else ''
+    branch_now = git(folder, 'branch', '--show-current') if is_git else ''
+
+    def commits(raw):
+        """[(header, [files])] from git log output."""
+        out = []
+        for ln in raw.splitlines():
+            if ln.startswith('@@'):
+                out.append((ln[2:], []))
+            elif ln.strip() and out:
+                out[-1][1].append(ln.strip())
+        return out
+
+    def norm(t):
+        return re.sub(r'[^a-z0-9áéíóúñü]', '', t.lower())  # 'D-U-N-S' becomes 'duns'
+
+    during_list, after_list = commits(during_raw), commits(after_raw)
+    stems = {norm(w)[:-1] if len(norm(w)) >= 5 else norm(w) for w in keys}
+    stems |= {norm(os.path.splitext(os.path.basename(p))[0]) for p in files if p and not p.startswith('…')}
+    stems = {x for x in stems if len(x) >= 4}
+    every = during_list + after_list
+    if every:  # a word in most commits (like the project name) does not identify the topic
+        stems = {x for x in stems if sum(x in norm(h + ' '.join(fs)) for h, fs in every) <= max(2, len(every) // 3)}
+
+    def on_topic(header, fs):
+        text = norm(header + ' ' + ' '.join(fs))
+        return any(x in text for x in stems)
+
+    def by_this_chat(header):
+        try:
+            t = datetime.datetime.strptime(header.split(' ', 1)[1][:16], '%Y-%m-%d %H:%M').timestamp()
+        except Exception:
+            return False
+        return any(t - 60 <= o <= t + 180 for o in own_times)
+
+    def show(clist, limit):
+        lines = []
+        for h, fs in clist[:limit]:
+            mark = '◆ ' if by_this_chat(h) else '★ ' if on_topic(h, fs) else '  '
+            lines.append(mark + h)
+            if mark.strip():
+                lines += ['      ' + x for x in fs[:8]]
+        return '\n'.join(lines)
+
+    changed_after, changed_during = [], []
+    start = to_epoch(first_ts, 0)
+    if folder and os.path.isdir(folder) and not is_git:
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [x for x in dirs if x not in ('node_modules', '.git', '.next', 'dist', 'build', '__pycache__', '.venv')]
+            if root.count(os.sep) - folder.count(os.sep) > 4:
+                dirs[:] = []
+            for nm in names:
+                p = os.path.join(root, nm)
+                try:
+                    m = os.path.getmtime(p)
+                except OSError:
+                    continue
+                if m > chat['when'] + 60:
+                    changed_after.append((m, p))
+                elif start and start <= m <= chat['when'] + 60:
+                    changed_during.append((m, p))
+        changed_after.sort(reverse=True)
+        changed_during.sort(reverse=True)
+        media = [x for x in changed_during if x[1].lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4'))]
+        for m, p in [x for x in changed_during if x not in media][:40]:
+            files.setdefault(p + '  (changed during the chat)', 1)
+        if media:
+            files[f'… and {len(media)} images or videos changed during the chat'] = 1
+    memory_dir = ''
+    if folder:
+        for root in ROOTS:
+            cand = os.path.join(root, encode_path(folder), 'memory')
+            if os.path.isdir(cand):
+                memory_dir = cand
+                break
+
+    os.makedirs(CACHE, exist_ok=True)
+    out_path = os.path.join(CACHE, f"{chat['id']}.md")
+    with open(out_path, 'w', encoding='utf-8') as o:
+        w = o.write
+        w(f'# Brief of the chat «{title}»\n\n')
+        w(f"- Session id: {chat['id']}\n")
+        w(f"- Started: {stamp(first_ts)} · last activity: {stamp(chat['last']) or when(chat['when'])} (local time)\n")
+        w(f"- Transcript: {chat['path']}\n")
+        w(f"- **Working folder:** {folder or '(unknown)'}\n")
+        if opened_in and opened_in != folder:
+            w(f'- The chat was opened in {opened_in}, but its commands worked mostly in {folder}\n')
+        others = [k for k in cwds if k != folder]
+        if others:
+            w(f"- Other folders used: {', '.join(others)}\n")
+        if branches:
+            w(f"- **Git branch during the chat:** {', '.join(sorted(branches, key=branches.get, reverse=True))}"
+              f" · branch now: {branch_now or ('(git not installed)' if not GIT_OK else '(not a git repo)')}\n")
+        if memory_dir:
+            idx = os.path.join(memory_dir, 'MEMORY.md')
+            w(f"- **Memory of that folder:** {idx if os.path.exists(idx) else memory_dir}\n")
+        w(f'- Messages from the person: {len(requests)} · replies from Claude: {len(claude_idx)}\n\n')
+
+        w('## Map of the chat\n\n### Files created or changed\n')
+        w(''.join(f'- {p} ({n}x)\n' for p, n in sorted(files.items(), key=lambda x: -x[1])) or '- None\n')
+        w('\n### Commits in the working folder while the chat was running. ◆ = made by this chat (same minute as one of '
+          'its commands) · ★ = may be about the same topic · unmarked = other chats or people at the same time\n')
+        w(('```\n' + show(during_list, 100) + '\n```\n') if during_list else
+          ('- None\n' if is_git else '- Not a git repository\n' if GIT_OK else '- git is not installed\n'))
+        w('\n### What went out or was saved (messages, emails, events, deploys, publications, commits, deletions), full text\n')
+        if outgoing:
+            for ts, desc, cmd in outgoing:
+                w(f'\n**{stamp(ts)} · {desc}**\n```\n{cmd[:3000]}\n```\n')
+        else:
+            w('- Nothing recorded\n')
+        w('\n### Claude links that appear\n')
+        w(''.join(f'- {u}\n' for u in links) or '- None\n')
+        w('\n### Sites opened in a browser\n')
+        w(''.join(f'- {u}\n' for u in sites[:40]) or '- None\n')
+        w('\n### Skills and agents used\n')
+        w(''.join(f'- Skill {s}\n' for s in dict.fromkeys(skills)) + ''.join(f'- Agent: {a}\n' for a in agents)
+          or '- None\n')
+        w('\n### Tools used (count)\n')
+        w((', '.join(f'{k} {v}' for k, v in sorted(tools.items(), key=lambda x: -x[1])) or 'None') + '\n')
+
+        w('\n## Related chats (newest first)\n\n')
+        if related:
+            order = sorted(related, key=lambda x: -by_id[x]['when'])
+            newest = next((x for x in order if by_id[x]['when'] > chat['when'] and related[x] != 'named in this chat'), None)
+            if newest:
+                w(f"**Heads up: the topic continued after this chat. The newest is «{by_id[newest]['title']}» "
+                  f"({when(by_id[newest]['when'])}, id {newest[:8]}).**\n\n")
+            earlier = [x for x in order if related[x].startswith('this chat continues it')]
+            if earlier and len(requests) <= 4:
+                w(f"**This chat is a short continuation: read the end of «{by_id[earlier[0]]['title']}» "
+                  f"(id {earlier[0][:8]}), where the real state is.**\n\n")
+            for sid in order:
+                r = by_id[sid]
+                w(f"- «{r['title']}» · {related[sid]} · last activity {when(r['when'])} · read it with: "
+                  f"`retomar.py read {sid[:8]}`\n")
+        else:
+            w('- None\n')
+
+        w('\n## What happened in the folder after the chat\n\n')
+        if is_git:
+            w('Commits since then, from any chat or person (newest first). ★ = mentions the topic or a file of this chat:\n```\n')
+            w((show(after_list, 60) or '(none)') + '\n```\n')
+            w('Uncommitted changes right now:\n```\n' + (clip(status, 1500) if status else '(none)') + '\n```\n')
+        elif folder and os.path.isdir(folder):
+            w(('git is not installed, so commits cannot be checked. ' if not GIT_OK else 'Not a git repository. ')
+              + 'Files changed after the last activity of the chat (by another chat or a person):\n')
+            w(''.join(f'- {when(m)} · {p}\n' for m, p in changed_after[:40]) or '- None\n')
+        else:
+            w('- The folder no longer exists.\n')
+
+        w('\n## Full conversation\n\nFormat: [local date and time] WHO: text. USER = every message and answer from the '
+          'person, complete. CLAUDE = Claude\'s replies, the last twelve complete and the rest clipped. ACTION = '
+          'what Claude did. SUMMARY = automatic summary of the earlier part of the chat.\n\n')
+        for i, (ts, who, t) in enumerate(events):
+            if who == 'CLAUDE' and i not in full:
+                t = t[:900] + (' […]' if len(t) > 900 else '')
+            elif who == 'USER':
+                t = t[:8000]
+            elif who == 'SUMMARY':
+                t = t[:15000]
+            w(f'[{stamp(ts)}] {who}: {t.strip()}\n\n')
+
+    with open(out_path, encoding='utf-8') as f:
+        n_lines = sum(1 for _ in f)
+    print(f"Opened «{title}» · last activity {when(chat['when'])} · {chat['folder']} · id {chat['id'][:8]}\n"
+          f'Brief: {out_path}\n{len(events)} entries, {n_lines} lines, {os.path.getsize(out_path) // 1024} KB.\n'
+          f"Working folder: {folder or '(unknown)'}\n"
+          'Read it whole, first line to last, before answering.')
+
+
+def cmd_clean(args):
+    days = float(args[args.index('--older-than') + 1]) if '--older-than' in args else 0
+    limit = time.time() - days * 86400
+    gone = 0
+    for p in glob.glob(os.path.join(CACHE, '*.md')):
+        if os.path.getmtime(p) <= limit:
+            os.remove(p)
+            gone += 1
+    print(f'Deleted {gone} saved briefs from {CACHE}.')
+
+
+if __name__ == '__main__':
+    argv = sys.argv[1:]
+    aliases = {'lista': 'list', 'leer': 'read', 'limpiar': 'clean'}
+    flags = {'--buscar': '--search', '--pagina': '--page', '--por': '--per', '--a-fondo': '--deep',
+             '--mas-viejos-que': '--older-than'}
+    if argv:
+        argv = [aliases.get(argv[0], argv[0])] + [flags.get(a, a) for a in argv[1:]]
+    commands = {'list': cmd_list, 'read': cmd_read, 'clean': cmd_clean}
+    if not argv or argv[0] not in commands or (argv[0] == 'read' and len(argv) < 2):
+        print(__doc__)
+        sys.exit(1)
+    commands[argv[0]](argv[1:])
