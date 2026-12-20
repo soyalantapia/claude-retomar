@@ -129,6 +129,7 @@ class RetomarTest(unittest.TestCase):
     def test_picker(self):
         out = self.run_script('picker', '--lang', 'es')
         self.assertIn('Retomá el chat', out)
+        self.assertIn('cada uno en una sesión nueva', out)
         self.assertIn('Billing refactor', out)
         self.assertIn('sendPrompt', out)
         self.assertNotIn('</script><', out.split('<script>')[1].split('</script>')[0])  # data cannot break out

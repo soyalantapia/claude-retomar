@@ -17,6 +17,10 @@ The script is `~/.claude/skills/retomar/retomar.py`. Always use it; do not searc
 
 ## Step 1 · Choose the chat
 
+**If the request already carries an id** ("/retomar «billing refactor» (id 5eed88c4)" or "Resume the chat «…» (id …)"), show nothing: go straight to step 2 with that id.
+
+**If it carries several** ("Resume these 3 chats, each one in a new session, at the same time: «A» (id …) · «B» (id …)"), the person wants them in parallel, each in its own session, started from scratch and not as a copy of this chat. If you have a tool to start separate sessions (in the Claude desktop app: `start_session`), start one per chat in a single message: fresh context (never a fork), sharing this folder, the chat title as the session title, and as the prompt `/retomar «<title>» (id <id>)` followed by "Resume this chat with the retomar skill: read its whole brief, check its folder and related chats, tell the person where it stopped and carry on as that same chat. Send nothing outside without a new OK in this session." Then list which session resumes which chat, with a link to each, and stop: this chat resumes none of them. Without such a tool, say so and offer to resume them one at a time here.
+
 If the person already named it ("/retomar billing refactor"), search:
 
 ```bash
@@ -29,7 +33,7 @@ Otherwise, **if you have a tool that renders HTML widgets in the chat** (in the 
 python3 ~/.claude/skills/retomar/retomar.py picker --lang <en|es>
 ```
 
-Pass the command's output, unchanged and whole, as the widget code. Before the widget, write one short line ("Pick the chat to resume; you can search by any word.") and nothing else. The person clicks a chat, and their next message is "Resume the chat «<title>» (id <8 characters>)" (or its Spanish version): go to step 2 with that id.
+Pass the command's output, unchanged and whole, as the widget code. Before the widget, write one short line ("Tick the chats to resume — one, or several to run in parallel; you can search by any word.") and nothing else. The person ticks one or more chats and presses the button; their next message carries the ids (see the start of this step).
 
 Without a widget tool, show the last 20 as text:
 

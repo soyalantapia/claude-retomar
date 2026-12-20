@@ -684,31 +684,40 @@ def cmd_clean(args):
 PICKER_TEXT = {
     'en': {'search': 'Search: billing, deploy, client', 'auto': 'Show scheduled', 'more': 'Show 20 more',
            'none': 'No chats with those words.', 'count': 'Showing {a} of {b}', 'today': 'today', 'yesterday': 'yesterday',
-           'prompt': 'Resume the chat «{t}» (id {i})', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
-           'temp': 'temporary folder', 'sr': 'Your recent Claude Code chats, with search, to pick one to resume.'},
+           'one': 'Resume the chat «{t}» (id {i})',
+           'many': 'Resume these {n} chats, each one in a new session, at the same time: {list}',
+           'go0': 'Tick one or more chats', 'go1': 'Resume this chat', 'goN': 'Resume {n} chats in parallel',
+           'clear': 'Clear', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+           'days': 'Mon Tue Wed Thu Fri Sat Sun', 'temp': 'temporary folder',
+           'sr': 'Your recent Claude Code chats, with search, to pick one or several to resume.'},
     'es': {'search': 'Buscar: CFO, MoraIA, cliente', 'auto': 'Ver automáticos', 'more': 'Mostrar 20 más',
            'none': 'No hay chats con esas palabras.', 'count': 'Mostrando {a} de {b}', 'today': 'hoy', 'yesterday': 'ayer',
-           'prompt': 'Retomá el chat «{t}» (id {i})', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
-           'temp': 'carpeta temporal', 'sr': 'Tus chats recientes de Claude Code, con buscador, para elegir cuál retomar.'},
+           'one': 'Retomá el chat «{t}» (id {i})',
+           'many': 'Retomá estos {n} chats, cada uno en una sesión nueva, al mismo tiempo: {list}',
+           'go0': 'Marcá uno o más chats', 'go1': 'Retomar este chat', 'goN': 'Retomar {n} chats en paralelo',
+           'clear': 'Borrar selección', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
+           'days': 'lun mar mié jue vie sáb dom', 'temp': 'carpeta temporal',
+           'sr': 'Tus chats recientes de Claude Code, con buscador, para elegir uno o varios y retomarlos.'},
 }
 
 
 def cmd_picker(args):
-    """Prints an HTML widget (for a show_widget-style tool) to pick a chat with one click."""
+    """Prints an HTML widget (for a show_widget-style tool) to pick one or several chats."""
     lang = args[args.index('--lang') + 1] if '--lang' in args else 'en'
     limit = int(args[args.index('--max') + 1]) if '--max' in args else 80
     tx = PICKER_TEXT.get(lang, PICKER_TEXT['en'])
-    months = tx['months'].split()
+    months, wdays = tx['months'].split(), tx['days'].split()
     rows = []
     for r in all_chats()[:limit]:
         d = datetime.datetime.fromtimestamp(r['when'])
         days = (datetime.date.today() - d.date()).days
-        day = tx['today'] if days == 0 else tx['yesterday'] if days == 1 else f'{d.day} {months[d.month - 1]}'
-        folder = tx['temp'] if is_scratch(r['folder'].replace('-', '/')) or 'scratch' in r['folder'] else r['folder']
-        rows.append([clip(r['title'], 70), f'{day} {d:%H:%M}', clip(folder, 40), r['id'][:8],
+        day = (tx['today'] if days == 0 else tx['yesterday'] if days == 1
+               else f'{wdays[d.weekday()]} {d.day} {months[d.month - 1]}')
+        folder = tx['temp'] if 'scratch' in r['folder'] else re.sub(r'^dev-', '', r['folder'])
+        rows.append([clip(r['title'], 70), f'{day} · {d:%H:%M}', clip(folder, 40), r['id'][:8],
                      1 if r['first'].startswith('<scheduled-task') else 0])
     data = json.dumps(rows, ensure_ascii=False).replace('</', '<\\/')
-    t = {k: json.dumps(v, ensure_ascii=False) for k, v in tx.items()}
+    t = json.dumps({k: tx[k] for k in ('none', 'count', 'one', 'many', 'go0', 'go1', 'goN')}, ensure_ascii=False)
     print(f"""<h2 class="sr-only">{tx['sr']}</h2>
 <div style="padding:0.5rem 0;">
 <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
@@ -720,34 +729,56 @@ def cmd_picker(args):
 <span id="count" style="font-size:12px;color:var(--text-muted);"></span>
 <button id="more" type="button">{tx['more']}</button>
 </div>
+<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;">
+<button id="clear" type="button" style="visibility:hidden;">{tx['clear']}</button>
+<button id="go" type="button"></button>
+</div>
 </div>
 <script>
-const D={data};const T={{none:{t['none']},count:{t['count']},prompt:{t['prompt']}}};
-let shown=20;
-const list=document.getElementById('list'),q=document.getElementById('q'),auto=document.getElementById('auto'),more=document.getElementById('more'),count=document.getElementById('count');
+const D={data};const T={t};
+let shown=20;const picked=new Map();
+const $=id=>document.getElementById(id);
+const list=$('list'),q=$('q'),auto=$('auto'),more=$('more'),count=$('count'),go=$('go'),clear=$('clear');
 function norm(s){{return s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');}}
+function bar(){{
+  const n=picked.size;
+  go.textContent=n===0?T.go0:n===1?T.go1+' ↗':T.goN.replace('{{n}}',n)+' ↗';
+  go.style.opacity=n?'1':'0.6';
+  clear.style.visibility=n?'visible':'hidden';
+}}
 function render(){{
   const words=norm(q.value).split(/\\s+/).filter(Boolean);
   const rows=D.filter(r=>(auto.checked||!r[4])&&words.every(w=>norm(r[0]+' '+r[2]).includes(w)));
   list.textContent='';
   rows.slice(0,shown).forEach((r,i)=>{{
-    const b=document.createElement('button');b.type='button';
-    b.style.cssText='display:flex;width:100%;align-items:center;gap:12px;padding:10px 14px;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer;'+(i?'border-top:0.5px solid var(--border);':'');
-    b.onmouseenter=()=>b.style.background='var(--fill-ghost-hover)';b.onmouseleave=()=>b.style.background='transparent';
-    const ic=document.createElement('i');ic.className='ti '+(r[4]?'ti-clock':'ti-message');ic.setAttribute('aria-hidden','true');ic.style.cssText='font-size:16px;color:var(--text-muted)';
+    const on=picked.has(r[3]);
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',on);
+    b.style.cssText='display:flex;width:100%;align-items:center;gap:12px;padding:10px 14px;border:0;border-radius:0;text-align:left;cursor:pointer;background:'+(on?'var(--bg-accent)':'transparent')+';'+(i?'border-top:0.5px solid var(--border);':'');
+    b.onmouseenter=()=>{{if(!picked.has(r[3]))b.style.background='var(--fill-ghost-hover)';}};
+    b.onmouseleave=()=>{{if(!picked.has(r[3]))b.style.background='transparent';}};
+    const ic=document.createElement('i');ic.className='ti '+(on?'ti-square-check':'ti-square');ic.setAttribute('aria-hidden','true');
+    ic.style.cssText='font-size:18px;color:'+(on?'var(--text-accent)':'var(--text-muted)');
     const mid=document.createElement('span');mid.style.cssText='flex:1;min-width:0';
     const t=document.createElement('span');t.textContent=r[0];t.style.cssText='display:block;font-size:14px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-    const s=document.createElement('span');s.textContent=r[2];s.style.cssText='display:block;font-size:12px;color:var(--text-muted)';
+    const s=document.createElement('span');s.textContent=r[2]+(r[4]?' · ⏱':'');s.style.cssText='display:block;font-size:12px;color:var(--text-muted)';
     mid.append(t,s);
     const w=document.createElement('span');w.textContent=r[1];w.style.cssText='font-size:12px;color:var(--text-secondary);white-space:nowrap';
     b.append(ic,mid,w);
-    b.onclick=()=>sendPrompt(T.prompt.replace('{{t}}',r[0]).replace('{{i}}',r[3]));
+    b.onclick=()=>{{if(picked.has(r[3]))picked.delete(r[3]);else picked.set(r[3],r[0]);render();}};
     list.append(b);
   }});
   if(!rows.length){{const e=document.createElement('div');e.textContent=T.none;e.style.cssText='padding:14px;font-size:13px;color:var(--text-secondary)';list.append(e);}}
   count.textContent=T.count.replace('{{a}}',Math.min(shown,rows.length)).replace('{{b}}',rows.length);
   more.style.visibility=rows.length>shown?'visible':'hidden';
+  bar();
 }}
+go.onclick=()=>{{
+  const sel=[...picked.entries()];
+  if(!sel.length)return;
+  if(sel.length===1)sendPrompt(T.one.replace('{{t}}',sel[0][1]).replace('{{i}}',sel[0][0]));
+  else sendPrompt(T.many.replace('{{n}}',sel.length).replace('{{list}}',sel.map(([i,t])=>'«'+t+'» (id '+i+')').join(' · ')));
+}};
+clear.onclick=()=>{{picked.clear();render();}};
 q.oninput=()=>{{shown=20;render();}};auto.onchange=()=>{{shown=20;render();}};more.onclick=()=>{{shown+=20;render();}};
 render();
 </script>""")
