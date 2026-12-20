@@ -169,6 +169,41 @@ class RetomarTest(unittest.TestCase):
         self.assertNotIn('77777777', brief)
         self.assertIn('Billing tests', brief)  # the real later chat is still there
 
+    def test_search_ignores_accents_and_case(self):
+        out = self.run_script('list', '--search', 'BILLÍNG')
+        self.assertIn('Billing refactor', out)
+
+    def test_huge_first_message_still_listed(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        sid = '12121212-1111-2222-3333-444444444444'
+        with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+            f.write(user('2026-12-20T08:00:00Z', 'pegado 🚀 ' * 60000))
+        out = self.run_script('list', '--search', 'pegado')
+        self.assertIn('12121212', out)
+        self.assertNotIn('\\u', out)
+
+    def test_ids_that_start_the_same(self):
+        folder = os.path.join(self.projects, '-Users-ana-dev-shop')
+        for sid, txt in (('34343434-aaaa-2222-3333-444444444444', 'twin one'),
+                         ('34343434-bbbb-2222-3333-444444444444', 'twin two')):
+            with open(os.path.join(folder, sid + '.jsonl'), 'w') as f:
+                f.write(user('2026-12-20T08:00:00Z', txt))
+        out = self.run_script('list', '--search', 'twin')
+        self.assertIn('34343434-a', out)
+        self.assertIn('34343434-b', out)
+        self.assertIn('twin two', self.run_script('read', '34343434-b'))
+
+    def test_bad_arguments_do_not_crash(self):
+        env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
+        for args in (['clean', '--older-than', 'abc'], ['list', '--per', 'x'], ['list', '--per', '0']):
+            p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, env=env)
+            self.assertNotIn('Traceback', p.stderr, args)
+
+    def test_missing_chats_folder_is_explained(self):
+        env = dict(os.environ, RETOMAR_PROJECTS=os.path.join(self.tmp.name, 'nope'), RETOMAR_CACHE=self.cache)
+        p = subprocess.run([sys.executable, SCRIPT, 'list'], capture_output=True, text=True, env=env)
+        self.assertIn('No chats folder found', p.stdout)
+
     def test_unknown_number(self):
         env = dict(os.environ, RETOMAR_PROJECTS=self.projects, RETOMAR_CACHE=self.cache)
         p = subprocess.run([sys.executable, SCRIPT, 'read', '99'], capture_output=True, text=True, env=env)

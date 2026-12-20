@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -40,6 +41,24 @@ HOME = os.path.expanduser('~')
 _config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
 ROOTS = [p for p in (os.environ.get('RETOMAR_PROJECTS') or os.path.join(_config, 'projects')).split(os.pathsep) if p]
 CACHE = os.environ.get('RETOMAR_CACHE') or os.path.join(HOME, '.claude', 'retomar')
+try:
+    os.makedirs(CACHE, exist_ok=True)
+    if not os.access(CACHE, os.W_OK):
+        raise PermissionError(CACHE)
+except OSError:  # no permission to write there: use a private folder in the system temp dir
+    _fallback = os.path.join(tempfile.gettempdir(), 'retomar-' + str(os.getuid() if hasattr(os, 'getuid') else 'user'))
+    print(f'(cannot write to {CACHE}; using {_fallback})', file=sys.stderr)
+    CACHE = _fallback
+    os.makedirs(CACHE, exist_ok=True)
+
+
+def write_json(name, obj):
+    """Write a cache file atomically, so two runs at the same time never leave a half-written file."""
+    path = os.path.join(CACHE, name)
+    fd, tmp = tempfile.mkstemp(dir=CACHE, suffix='.tmp')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
 TEMP_DIRS = tuple({'/tmp', '/private/tmp', '/var/folders', tempfile.gettempdir()})
 
 NOISE = ('<system-reminder>', '<command-', '<local-command', 'Caveat:', '[Request interrupted',
@@ -191,11 +210,23 @@ def quick_info(path):
                 continue
             try:
                 d = json.loads(line)
+                if d.get('isSidechain'):
+                    continue
+                t = user_text((d.get('message') or {}).get('content'))
             except Exception:
-                continue
-            if d.get('isSidechain'):
-                continue
-            t = user_text((d.get('message') or {}).get('content'))
+                # a message so long that the head read cut it in half: take its beginning
+                m = re.search(r'"(?:content|text)":\s*"((?:[^"\\]|\\.){1,4000})', line)
+                if not m or '"isSidechain":true' in line.replace(' ', ''):
+                    continue
+                raw, t = m.group(1), ''
+                for cut in range(0, 13):  # the cut may fall inside an escape like \ud83d\ude80: trim it
+                    try:
+                        t = strip_system(json.loads('"' + (raw[:-cut] if cut else raw) + '"'))
+                        break
+                    except Exception:
+                        continue
+                if is_noise(t):
+                    continue
             if not t:
                 continue
             requests += 1
@@ -218,10 +249,8 @@ def load_memo():
 
 
 def save_memo(live_keys):
-    os.makedirs(CACHE, exist_ok=True)
     keep = {k: v for k, v in MEMO.items() if k in live_keys}  # drop entries of old file versions
-    with open(os.path.join(CACHE, 'memo.json'), 'w', encoding='utf-8') as f:
-        json.dump(keep, f)
+    write_json('memo.json', keep)
 
 
 def all_chats():
@@ -259,9 +288,26 @@ def just_resuming(r):
     return started_as_resume and r.get('requests', 0) <= 1
 
 
+def fold(t):
+    """Lowercase without accents, so 'analisis' finds 'Análisis'."""
+    return ''.join(c for c in unicodedata.normalize('NFD', t.lower()) if unicodedata.category(c) != 'Mn')
+
+
+def short_ids(rows):
+    """The shortest id prefix (at least 8 characters) that is unique among all chats."""
+    ids = [r['id'] for r in rows]
+    out = {}
+    for i in ids:
+        n = 8
+        while n < len(i) and sum(1 for j in ids if j.startswith(i[:n])) > 1:
+            n += 1
+        out[i] = i[:n]
+    return out
+
+
 def contains_all(text, words):
-    t = text.lower()
-    return all(w in t for w in words)
+    t = fold(text)
+    return all(fold(w) in t for w in words)
 
 
 def deep_match(path, words):
@@ -275,9 +321,13 @@ def deep_match(path, words):
 def cmd_list(args):
     def opt(name, default=None):
         return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
-    page, per = int(opt('--page', 1)), int(opt('--per', 20))
+    try:
+        page, per = max(1, int(opt('--page', 1))), max(1, int(opt('--per', 20)))
+    except ValueError:
+        sys.exit('--page and --per take whole numbers.')
     search = (opt('--search') or '').lower().strip()
     rows, cut = all_chats(), None
+    sid = short_ids(rows)
     if search:
         words = search.split()
         in_title = [r for r in rows if contains_all(r['title'], words)]
@@ -294,14 +344,15 @@ def cmd_list(args):
         if cut is not None and i == cut + 1:
             print('\n   — not in the title, but in the first message' + (' or inside the chat' if '--deep' in args else '') + ' —')
         numbers[str(i)] = r['id']
-        print(f"{i:>3}. {r['title'][:70]}  ·  {when(r['when'])}  ·  {r['folder']}  ·  id {r['id'][:8]}")
+        print(f"{i:>3}. {r['title'][:70]}  ·  {when(r['when'])}  ·  {r['folder']}  ·  id {sid[r['id']]}")
         if r['first'] and r['first'][:50] not in r['title']:
             print(f"     started with: «{clip(r['first'], 110)}»")
     if not shown:
-        print('No chats on this page.' + ('' if '--deep' in args or not search else ' Try again with --deep.'))
-    os.makedirs(CACHE, exist_ok=True)
-    with open(os.path.join(CACHE, 'last-list.json'), 'w', encoding='utf-8') as f:
-        json.dump(numbers, f)  # only the last list counts; prefer the 8-character id when in doubt
+        if not any(os.path.isdir(r) for r in ROOTS):
+            print(f"No chats folder found at {os.pathsep.join(ROOTS)}. Set RETOMAR_PROJECTS to where Claude Code keeps its projects.")
+        else:
+            print('No chats on this page.' + ('' if '--deep' in args or not search else ' Try again with --deep.'))
+    write_json('last-list.json', numbers)  # only the last list counts; prefer the id when in doubt
     if len(rows) > start + per:
         print(f'\nMore available: page {page + 1}.')
 
@@ -678,14 +729,17 @@ def cmd_read(args):
 
     with open(out_path, encoding='utf-8') as f:
         n_lines = sum(1 for _ in f)
-    print(f"Opened «{title}» · last activity {when(chat['when'])} · {chat['folder']} · id {chat['id'][:8]}\n"
+    print(f"Opened «{title}» · last activity {when(chat['when'])} · {chat['folder']} · id {chat['id']}\n"
           f'Brief: {out_path}\n{len(events)} entries, {n_lines} lines, {os.path.getsize(out_path) // 1024} KB.\n'
           f"Working folder: {folder or '(unknown)'}\n"
           'Read it whole, first line to last, before answering.')
 
 
 def cmd_clean(args):
-    days = float(args[args.index('--older-than') + 1]) if '--older-than' in args else 0
+    try:
+        days = float(args[args.index('--older-than') + 1]) if '--older-than' in args else 0
+    except (ValueError, IndexError):
+        sys.exit('--older-than takes a number of days, like 30.')
     limit = time.time() - days * 86400
     gone = 0
     for p in glob.glob(os.path.join(CACHE, '*.md')):
@@ -722,13 +776,15 @@ def cmd_picker(args):
     tx = PICKER_TEXT.get(lang, PICKER_TEXT['en'])
     months, wdays = tx['months'].split(), tx['days'].split()
     rows = []
-    for r in all_chats()[:limit]:
+    every = all_chats()
+    sid = short_ids(every)
+    for r in every[:limit]:
         d = datetime.datetime.fromtimestamp(r['when'])
         days = (datetime.date.today() - d.date()).days
         day = (tx['today'] if days == 0 else tx['yesterday'] if days == 1
                else f'{wdays[d.weekday()]} {d.day} {months[d.month - 1]}')
         folder = tx['temp'] if 'scratch' in r['folder'] else re.sub(r'^dev-', '', r['folder'])
-        rows.append([clip(r['title'], 70), f'{day} · {d:%H:%M}', clip(folder, 40), r['id'][:8],
+        rows.append([clip(r['title'], 70), f'{day} · {d:%H:%M}', clip(folder, 40), sid[r['id']],
                      1 if r['first'].startswith('<scheduled-task') else 0])
     data = json.dumps(rows, ensure_ascii=False).replace('</', '<\\/')
     t = json.dumps({k: tx[k] for k in ('none', 'count', 'one', 'many', 'go0', 'go1', 'goN')}, ensure_ascii=False)
