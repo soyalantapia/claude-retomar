@@ -11,7 +11,7 @@ computer shares that folder, so a chat started with one account can be read from
                                                    --deep also searches inside every chat
   retomar.py read <number from the last list | session id or its first 8 characters>
   retomar.py clean [--older-than DAYS]             delete saved briefs (default: all)
-  retomar.py form [--lang en|es] [--search "words"] [--max 30]
+  retomar.py form [--lang en|es] [--search "words"] [--max 60]
                                                    elicitation form: ticked chats come back by themselves
   retomar.py picker [--lang en|es] [--max 80]       HTML of a clickable chat list, for apps that render
                                                    widgets (Claude desktop app: show_widget)
@@ -870,14 +870,14 @@ render();
 
 FORM_TEXT = {
     'en': {'header': 'Chat details', 'q': 'Which chats should I resume? Each one opens in a new session.',
-           'search': 'Not here? Type part of its name', 'ph': 'billing, deploy, client', 'skip': 'Cancel',
-           'go': 'Open in new sessions', 'none': 'No chats match «{s}». Type another word.',
+           'search': 'Not here? Type a word and press the button: I will show only the chats that match, from all of them', 'ph': 'billing, deploy, client', 'skip': 'Cancel',
+           'go': 'Open or search', 'none': 'No chats match «{s}». Type another word.',
            'today': 'today', 'yesterday': 'yesterday', 'months': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
            'days': 'Mon Tue Wed Thu Fri Sat Sun', 'temp': 'temporary folder', 'matching': 'Chats with «{s}»',
            'field': 'search'},
     'es': {'header': 'Detalles de los chats', 'q': '¿Qué chats retomo? Cada uno se abre en una sesión nueva.',
-           'search': '¿No está? Escribí parte del nombre', 'ph': 'CFO, MoraIA, cliente', 'skip': 'Cancelar',
-           'go': 'Abrir en sesiones nuevas', 'none': 'No hay chats con «{s}». Probá con otra palabra.',
+           'search': '¿No está? Escribí una palabra y tocá el botón: te muestro solo los chats que la tengan, de todos', 'ph': 'CFO, MoraIA, cliente', 'skip': 'Cancelar',
+           'go': 'Abrir o buscar', 'none': 'No hay chats con «{s}». Probá con otra palabra.',
            'today': 'hoy', 'yesterday': 'ayer', 'months': 'ene feb mar abr may jun jul ago sep oct nov dic',
            'days': 'lun mar mié jue vie sáb dom', 'temp': 'carpeta temporal', 'matching': 'Chats con «{s}»',
            'field': 'buscar'},
@@ -887,7 +887,7 @@ FORM_TEXT = {
 def cmd_form(args):
     """Prints an elicitation form: the person ticks chats and the answer comes back by itself."""
     lang = args[args.index('--lang') + 1] if '--lang' in args else 'en'
-    limit = int(args[args.index('--max') + 1]) if '--max' in args else 30
+    limit = int(args[args.index('--max') + 1]) if '--max' in args else 60
     search = (args[args.index('--search') + 1] if '--search' in args else '').strip()
     tx = FORM_TEXT.get(lang, FORM_TEXT['en'])
     months, wdays = tx['months'].split(), tx['days'].split()
