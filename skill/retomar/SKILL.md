@@ -17,9 +17,9 @@ The script is `~/.claude/skills/retomar/retomar.py`. Always use it; do not searc
 
 ## Step 1 · Choose the chat
 
-**When the person runs /retomar, chats open by themselves, each one in a new session, never in the chat where they typed it** — even if they pick only one. This chat only opens sessions and reports. (If you have no way to start sessions, see "Without sessions" below.)
+**First: if this chat IS the session opened to resume**, skip this step. You can tell because its first message says "Resume this chat with the retomar skill". Then take the id from that message and go straight to step 2, without showing anything or opening another session.
 
-**The one exception: this chat IS the session opened to resume.** You can tell because its first message says "Resume this chat with the retomar skill". Then take the id from that message and go straight to step 2, without showing anything or opening another session.
+**When the person runs /retomar, chats open by themselves, each one in a new session, never in the chat where they typed it** — even if they pick only one. This chat only opens sessions and reports. (If you have no way to start sessions, see "Without sessions" below.)
 
 ### 1. Show the form
 
